@@ -13,3 +13,12 @@ test("healthz reports the database is up", async ({ request }) => {
   expect(response.status()).toBe(200);
   expect(await response.text()).toBe("ok");
 });
+
+test("the home page's layout", { tag: "@visual" }, async ({ page }) => {
+  await page.goto("/");
+  await page.evaluate(async () => {
+    await document.fonts.ready;
+  });
+
+  await expect(page).toHaveScreenshot("home.png");
+});

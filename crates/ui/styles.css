@@ -37,7 +37,7 @@
    color at reduced opacity. The sidebar has its own accent token for
    interactive rows, so it can be themed independently.
 
-   The Geist font is not bundled here; provide it with topcoat-font. */
+   Geist is served by the app: see `src/font.rs`. */
 
 /* `source(none)` turns off Tailwind's automatic scanning, so only the `@source`
    below counts: classes are generated from `crates/ui/src/**` and nowhere else.
@@ -140,6 +140,15 @@
     0 2px 8px -2px oklch(0 0 0 / 30%); */
   --shadow-xs: 0 0 #0000;
   --shadow-sm: 0 0 #0000;
+}
+
+/* A screen's padding, kept clear of the notch and home indicator, which
+   `viewport-fit=cover` lets the page extend under. */
+@utility screen-inset {
+  padding-top: max(--spacing(6), env(safe-area-inset-top));
+  padding-right: max(--spacing(4), env(safe-area-inset-right));
+  padding-bottom: max(--spacing(6), env(safe-area-inset-bottom));
+  padding-left: max(--spacing(4), env(safe-area-inset-left));
 }
 
 @layer base {

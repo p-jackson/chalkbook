@@ -13,19 +13,43 @@ interface Server {
   url: string;
 }
 
+/**
+ * The server's frozen "now": 2026-01-05T09:00:00Z, a Monday. The same instant
+ * as the Rust in-process tests' `NOW`.
+ */
+export const FROZEN_NOW = 1_767_603_600_000;
+
 const chalkbook =
   process.env.CHALKBOOK_BIN ??
   path.resolve(import.meta.dirname, "../target/debug/chalkbook");
 
 /**
  * Each worker gets one `chalkbook serve` on a free port with its own fresh
- * database, for the whole run (ADR 0006). Every test's `baseURL` points at it.
+ * database and a frozen clock, for the whole run (ADR 0006). Every test's
+ * `baseURL` points at it.
  */
-export const test = base.extend<object, { server: Server }>({
+export const test = base.extend<object, { server: Server; containerBrowser: undefined }>({
+  // Baselines come only from the pinned container (ADR 0005). Without it, the
+  // visual project would quietly use a native browser and its own pixels.
+  containerBrowser: [
+    async ({}, use, workerInfo) => {
+      if (
+        workerInfo.project.name === "visual" &&
+        process.env.CHALKBOOK_VISUAL_WS_ENDPOINT === undefined
+      ) {
+        throw new Error(
+          "the visual project's browser runs in the pinned Playwright container: " +
+            "run it through `cargo xtask e2e`, which starts the container",
+        );
+      }
+      await use(undefined);
+    },
+    { scope: "worker", auto: true },
+  ],
   server: [
     async ({}, use, workerInfo) => {
       const dir = await mkdtemp(path.join(tmpdir(), "chalkbook-e2e-"));
-      const child = spawn(chalkbook, ["serve"], {
+      const child = spawn(chalkbook, ["serve", "--frozen-clock", String(FROZEN_NOW)], {
         env: {
           ...process.env,
           HOST: "127.0.0.1",

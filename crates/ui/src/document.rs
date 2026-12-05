@@ -3,6 +3,7 @@
 use topcoat::{
     Result,
     context::Cx,
+    font::link,
     tailwind,
     view::{Child, View, component, view},
 };
@@ -10,7 +11,7 @@ use topcoat::{
 /// The name shown in the page title.
 const APP_NAME: &str = "Chalkbook";
 
-/// The document around a page: `<head>` with the viewport, title and stylesheet,
+/// The document around a page: `<head>` with the viewport, title, font and stylesheet,
 /// and a `<body>` holding `child`.
 #[component]
 pub async fn document(cx: &Cx, #[default] child: Child<'_>) -> Result<impl View> {
@@ -21,6 +22,7 @@ pub async fn document(cx: &Cx, #[default] child: Child<'_>) -> Result<impl View>
                 <meta charset="utf-8">
                 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
                 <title>(APP_NAME)</title>
+                link(font: crate::font::GEIST)
                 <link rel="stylesheet" href=(tailwind::stylesheet!())>
             </head>
             <body class="min-h-dvh antialiased">

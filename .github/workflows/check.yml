@@ -44,6 +44,8 @@ jobs:
           npm ci
           npx playwright install --with-deps webkit
 
+      # The visual project's browser runs in the pinned Playwright image, which
+      # `cargo xtask` starts with the runner's Docker.
       - name: cargo xtask check
         run: cargo xtask check
 

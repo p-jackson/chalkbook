@@ -3,9 +3,11 @@
 //! stops the server at startup. So every migration that exists at the merge-base
 //! with `main` must be byte-for-byte the same in the working tree.
 
-use std::{path::Path, process::Command};
+use std::path::Path;
 
 use anyhow::{Context as _, bail};
+
+use crate::git::git;
 
 const MIGRATIONS: &str = "crates/db/migrations";
 
@@ -58,22 +60,6 @@ fn edited_migrations(name_status: &str) -> Vec<String> {
         })
         .map(|(_, path)| path.to_owned())
         .collect()
-}
-
-fn git(root: &Path, args: &[&str]) -> anyhow::Result<String> {
-    let output = Command::new("git")
-        .args(args)
-        .current_dir(root)
-        .output()
-        .context("couldn't run git")?;
-    if !output.status.success() {
-        bail!(
-            "git {} failed: {}",
-            args.join(" "),
-            String::from_utf8_lossy(&output.stderr).trim()
-        );
-    }
-    Ok(String::from_utf8(output.stdout)?)
 }
 
 #[cfg(test)]
