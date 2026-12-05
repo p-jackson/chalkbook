@@ -14,10 +14,10 @@ use sqlx::{
     sqlite::{SqliteConnectOptions, SqliteJournalMode, SqlitePoolOptions, SqliteSynchronous},
 };
 
-// Query functions return domain types. None do yet.
-use domain as _;
-
 pub mod health;
+pub mod invites;
+pub mod logins;
+pub mod users;
 
 /// The connection pool, shared by every request.
 pub type Pool = sqlx::SqlitePool;
@@ -56,7 +56,6 @@ pub struct WriteTx(Transaction<'static, sqlx::Sqlite>);
 
 impl WriteTx {
     /// The connection to run this transaction's queries on.
-    #[expect(dead_code, reason = "used by the first db write function")]
     fn conn(&mut self) -> &mut SqliteConnection {
         &mut self.0
     }

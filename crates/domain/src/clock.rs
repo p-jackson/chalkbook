@@ -23,6 +23,20 @@ impl Clock {
     }
 }
 
+/// `instant` plus `duration`, saturating at the end of time.
+pub fn after(instant: Instant, duration: Duration) -> Instant {
+    Instant::from_unix_millis(instant.unix_millis().saturating_add(millis(duration)))
+}
+
+/// `instant` minus `duration`, saturating at the start of time.
+pub fn before(instant: Instant, duration: Duration) -> Instant {
+    Instant::from_unix_millis(instant.unix_millis().saturating_sub(millis(duration)))
+}
+
+fn millis(duration: Duration) -> i64 {
+    i64::try_from(duration.as_millis()).unwrap_or(i64::MAX)
+}
+
 #[expect(
     clippy::disallowed_methods,
     reason = "the system clock is the one place that reads the wall clock"
@@ -44,6 +58,32 @@ mod tests {
         let clock = Clock::Frozen(instant);
         assert_eq!(clock.now(), instant);
         assert_eq!(clock.now(), instant);
+    }
+
+    #[test]
+    fn after_and_before_move_by_the_duration() {
+        let instant = Instant::from_unix_millis(1_000);
+        assert_eq!(
+            after(instant, Duration::from_secs(2)),
+            Instant::from_unix_millis(3_000)
+        );
+        assert_eq!(
+            before(instant, Duration::from_millis(1_500)),
+            Instant::from_unix_millis(-500)
+        );
+    }
+
+    #[test]
+    fn after_and_before_saturate() {
+        let end = Instant::from_unix_millis(i64::MAX - 1);
+        assert_eq!(
+            after(end, Duration::from_secs(1)),
+            Instant::from_unix_millis(i64::MAX)
+        );
+        assert_eq!(
+            before(Instant::from_unix_millis(i64::MIN + 1), Duration::MAX),
+            Instant::from_unix_millis(i64::MIN)
+        );
     }
 
     #[test]

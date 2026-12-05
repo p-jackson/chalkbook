@@ -1,0 +1,21 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT EXISTS (\n            SELECT 1 FROM invites WHERE code_hash = ? AND used_at IS NULL AND expires_at > ?\n        ) AS \"usable!: bool\"",
+  "describe": {
+    "columns": [
+      {
+        "name": "usable!: bool",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "117af04cf4d601f999b07719370d2d14bf51847a87946647e160234f17cd8257"
+}
