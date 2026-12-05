@@ -1,0 +1,813 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>PROTOTYPE: logging a Session</title>
+<!--
+  PROTOTYPE, throwaway. Answers "Prototype: logging a Session on iPhone"
+  (p-jackson/workout-webapp#11): how should logging a Session feel on an iPhone?
+
+  Three structurally different logging screens, switchable via ?variant=A|B|C
+  (or the bar at the top, or the arrow keys). Create / Start / Finish / Home are shared.
+    A  Inline rows       every set is a row of native inputs, all on one scroll (backoff load = hint)
+    B  One set at a time a focused card with steppers and a big Log button (backoff load = pre-filled)
+    C  Boxes + keypad    an overview of set boxes; tap one for a sheet with a custom keypad (backoff load = hint chip)
+  ?seed=fresh|created|mid|adhoc picks a starting scenario. State is in memory only; reload resets.
+  The history numbers ("Typically", "Best") are placeholders: what they mean is open in
+  "History shown while filling in a set" (#9).
+  The top bar sits at the top, not the bottom, so it doesn't fight the iOS keyboard or Safari's bottom bar.
+-->
+<style>
+  :root { color-scheme: light; --bg:#f4f4f5; --card:#fff; --ink:#18181b; --muted:#71717a; --line:#e4e4e7;
+    --straight:#475569; --backoff:#2563eb; --myo:#9333ea; --failure:#dc2626; --ok:#059669; --okbg:#ecfdf5; --extra:#d97706; --accent:#18181b; }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { margin:0; height:100%; }
+  body { font: 15px/1.35 -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif; color:var(--ink); background:#d4d4d8; touch-action: manipulation; }
+  button, input, select { font: inherit; color: inherit; }
+  button { cursor:pointer; touch-action: manipulation; }
+  h1, h2, h3 { margin:0; }
+  .muted { color:var(--muted); }
+  small { font-size: 12px; }
+
+  /* prototype chrome */
+  #proto-bar { position:fixed; top:8px; left:50%; transform:translateX(-50%); z-index:100; display:flex; align-items:center; gap:4px;
+    background:#111; color:#fff; border-radius:999px; padding:4px; box-shadow:0 4px 14px rgba(0,0,0,.35); font-size:13px; white-space:nowrap; }
+  #proto-bar button { background:#333; color:#fff; border:0; border-radius:999px; min-width:32px; height:28px; padding:0 10px; }
+  #proto-bar .pv-label { padding:0 8px; font-weight:600; }
+  #phone { position:relative; width:390px; height:min(844px, calc(100dvh - 64px)); margin:52px auto 0; background:var(--bg);
+    border-radius:28px; overflow:hidden; box-shadow:0 10px 40px rgba(0,0,0,.25); }
+  @media (max-width: 500px) {
+    body { background:var(--bg); }
+    #phone { width:100vw; height:calc(100dvh - 44px); margin:44px 0 0; border-radius:0; box-shadow:none; }
+    #proto-bar { top:6px; }
+  }
+  #app { position:absolute; inset:0; overflow-y:auto; -webkit-overflow-scrolling:touch; padding-bottom:40px; }
+  #app.pad-sheet { padding-bottom:480px; }
+  #overlay { position:absolute; inset:0; pointer-events:none; z-index:20; }
+  #overlay > * { pointer-events:auto; }
+  #drawer { position:fixed; top:0; right:0; bottom:0; width:min(420px, 100vw); background:#111; color:#e4e4e7; z-index:99; overflow:auto;
+    padding:52px 12px 12px; font-size:12px; }
+  #drawer[hidden] { display:none; }
+  #drawer pre { white-space:pre-wrap; word-break:break-word; font:11px/1.35 ui-monospace, Menlo, monospace; }
+  #drawer button { background:#333; color:#fff; border:0; border-radius:6px; padding:6px 10px; margin:0 4px 4px 0; }
+  #drawer button.on { background:#2563eb; }
+  #toast { position:absolute; left:12px; right:12px; bottom:20px; background:#18181b; color:#fff; padding:10px 14px; border-radius:12px; font-size:14px;
+    z-index:60; box-shadow:0 6px 20px rgba(0,0,0,.3); }
+
+  /* shared bits */
+  .btn { border:0; border-radius:12px; padding:12px 16px; font-weight:600; background:var(--accent); color:#fff; }
+  .btn.secondary { background:#e4e4e7; color:var(--ink); }
+  .btn.ghost { background:transparent; color:var(--ink); border:1px solid var(--line); }
+  .btn.small { padding:6px 12px; border-radius:10px; font-size:14px; }
+  .btn.block { display:block; width:100%; }
+  .btn.ok { background:var(--ok); }
+  .btn:disabled { opacity:.4; }
+  .card { background:var(--card); border-radius:14px; padding:14px; margin:12px; }
+  .tag-extra { display:inline-block; font-size:11px; font-weight:600; color:var(--extra); border:1px dashed var(--extra); border-radius:6px; padding:0 5px; }
+  .ph { font-size:10px; text-transform:uppercase; letter-spacing:.04em; color:#a1a1aa; border:1px solid #d4d4d8; border-radius:4px; padding:0 3px; }
+  .t-straight { --t:var(--straight); } .t-backoff { --t:var(--backoff); } .t-myo { --t:var(--myo); } .t-failure { --t:var(--failure); }
+  .chip { border:1px solid var(--line); background:#fff; border-radius:999px; padding:5px 10px; font-size:13px; }
+  .chip.hint { border-color:var(--backoff); color:var(--backoff); background:#eff6ff; }
+  .scrim { position:absolute; inset:0; background:rgba(0,0,0,.4); }
+  .dialog { position:absolute; left:20px; right:20px; top:30%; background:#fff; border-radius:16px; padding:18px; box-shadow:0 10px 30px rgba(0,0,0,.3); }
+  .dialog h3 { margin-bottom:6px; }
+  .dialog .actions { display:flex; gap:8px; margin-top:14px; }
+  .dialog .actions .btn { flex:1; }
+  .sheet { position:absolute; left:0; right:0; bottom:0; max-height:80%; overflow:auto; background:#fff; border-radius:16px 16px 0 0; padding:14px; box-shadow:0 -6px 24px rgba(0,0,0,.2); }
+  .pick { display:flex; justify-content:space-between; align-items:center; width:100%; text-align:left; background:none; border:0; border-bottom:1px solid var(--line); padding:12px 4px; }
+  .hdr { position:sticky; top:0; z-index:5; background:rgba(244,244,245,.94); backdrop-filter:blur(8px); padding:12px; display:flex; align-items:center; gap:8px; border-bottom:1px solid var(--line); }
+  .hdr .grow { flex:1; min-width:0; }
+  .hdr h1 { font-size:17px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .hdr .sub { font-size:12px; color:var(--muted); }
+  .hist { font-size:12px; color:var(--muted); }
+
+  /* home & finished */
+  .home h1 { font-size:28px; padding:20px 16px 4px; }
+  .next-card { background:var(--ink); color:#fff; }
+  .next-card .muted { color:#a1a1aa; }
+  .next-card .btn { background:#fff; color:var(--ink); margin-top:12px; }
+  .sum-ex { margin-bottom:12px; }
+  .sum-set { display:flex; justify-content:space-between; font-size:14px; padding:3px 0; border-bottom:1px dotted var(--line); }
+
+  /* ---------- Variant A: inline rows ---------- */
+  .a-ex { background:#fff; margin:10px 8px; border-radius:14px; padding:12px 8px 8px; }
+  .a-exhead { display:flex; justify-content:space-between; align-items:baseline; padding:0 4px; }
+  .a-exhead h2 { font-size:17px; }
+  .a-ex .hist { padding:2px 4px 6px; }
+  .a-grid { display:grid; grid-template-columns: 16px 66px 1fr 58px 46px 50px; gap:4px; align-items:center; }
+  .a-gridhead { font-size:11px; color:var(--muted); text-transform:uppercase; padding:0 4px 2px; }
+  .a-row { border-radius:10px; padding:5px 4px; margin-bottom:3px; border:1px solid transparent; }
+  .a-row.filled { background:var(--okbg); }
+  .a-row.extra { border:1px dashed var(--extra); }
+  .a-idx { font-size:12px; color:var(--muted); text-align:center; }
+  .a-row input, .a-row select.rpe { width:100%; height:38px; border:1px solid var(--line); border-radius:8px; text-align:center; background:#fff; padding:0 2px; font-size:16px; }
+  .a-row.filled input, .a-row.filled select.rpe { border-color:#a7f3d0; }
+  .a-row input::placeholder { color:#c4c4cc; }
+  .typesel { -webkit-appearance:none; appearance:none; border:0; border-radius:6px; height:26px; font-size:11px; font-weight:600; color:#fff; background:var(--t); padding:0 4px; text-align:center; }
+  .a-target { font-size:13px; }
+  .a-sub { display:flex; flex-wrap:wrap; gap:6px; align-items:center; font-size:12px; padding:3px 0 0 20px; }
+  .a-sub input.small { width:52px; height:30px; }
+  .a-myo { display:flex; flex-wrap:wrap; gap:4px; align-items:center; padding:4px 0 0 20px; font-size:12px; }
+  .a-myo input { width:40px; height:34px; }
+  .a-myo .add { width:34px; height:34px; border:1px dashed var(--myo); color:var(--myo); background:#faf5ff; border-radius:8px; }
+  .rpe10 { text-align:center; font-size:13px; color:var(--failure); font-weight:600; }
+  .a-addset { margin:4px 0 0 20px; border:0; background:none; color:var(--backoff); font-weight:600; padding:6px 0; }
+  .a-foot { padding:8px 12px 30px; display:flex; flex-direction:column; gap:10px; }
+  .a-startbanner { margin:10px 8px 0; background:#fffbeb; border:1px solid #fde68a; border-radius:12px; padding:10px 12px; display:flex; gap:10px; align-items:center; font-size:13px; }
+
+  /* ---------- Variant B: one set at a time ---------- */
+  .b-strip { display:flex; gap:6px; overflow-x:auto; padding:10px 12px; scrollbar-width:none; }
+  .b-pill { flex:none; border:1px solid var(--line); background:#fff; border-radius:999px; padding:6px 12px; font-size:14px; }
+  .b-pill.on { background:var(--ink); color:#fff; border-color:var(--ink); }
+  .b-pill.done small { color:var(--ok); }
+  .b-main { padding:0 12px 120px; }
+  .b-title { display:flex; justify-content:space-between; align-items:flex-end; margin:6px 2px 8px; }
+  .b-title h2 { font-size:24px; }
+  .b-dots { display:flex; gap:6px; margin:0 2px 10px; flex-wrap:wrap; }
+  .b-dot { width:36px; height:36px; border-radius:50%; border:2px solid var(--line); background:#fff; font-weight:600; }
+  .b-dot.filled { background:var(--ok); border-color:var(--ok); color:#fff; }
+  .b-dot.extra { border-style:dashed; border-color:var(--extra); }
+  .b-dot.filled.extra { background:var(--extra); color:#fff; }
+  .b-dot.on { outline:3px solid #93c5fd; outline-offset:1px; }
+  .b-dot.add { border-style:dashed; color:var(--muted); }
+  .b-types { display:flex; gap:4px; margin-bottom:10px; }
+  .b-types button { flex:1; border:1px solid var(--line); background:#fff; border-radius:8px; padding:6px 0; font-size:12px; font-weight:600; color:var(--muted); }
+  .b-types button.on { background:var(--t); color:#fff; border-color:var(--t); }
+  .b-target { font-size:22px; font-weight:700; }
+  .b-hist { display:grid; grid-template-columns:auto 1fr; gap:2px 10px; font-size:14px; margin-top:8px; }
+  .b-hist dt { color:var(--muted); }
+  .b-hist dd { margin:0; font-weight:600; }
+  .b-field { margin-top:14px; }
+  .b-field label { font-size:12px; color:var(--muted); text-transform:uppercase; letter-spacing:.03em; display:flex; gap:6px; align-items:center; }
+  .stepper { display:flex; align-items:center; gap:8px; margin-top:4px; }
+  .stepper button { width:56px; height:56px; border-radius:14px; border:0; background:#e4e4e7; font-size:26px; font-weight:500; }
+  .stepper input { flex:1; height:56px; border:1px solid var(--line); border-radius:14px; text-align:center; font-size:28px; font-weight:700; background:#fff; min-width:0; }
+  .stepper input::placeholder { color:#d4d4d8; }
+  .badge { font-size:11px; color:var(--backoff); background:#eff6ff; border-radius:6px; padding:1px 6px; text-transform:none; letter-spacing:0; }
+  .rpe-row { display:grid; grid-template-columns:repeat(9, 1fr); gap:4px; margin-top:4px; }
+  .rpe-row button { height:44px; border-radius:10px; border:1px solid var(--line); background:#fff; font-size:14px; font-weight:600; padding:0; }
+  .rpe-row button.on { background:var(--ink); color:#fff; border-color:var(--ink); }
+  .rpe-row button.tgt { border-color:#93c5fd; border-width:2px; }
+  .minis { display:flex; flex-wrap:wrap; gap:6px; margin-top:6px; min-height:36px; }
+  .mini-chip { border:0; background:#f3e8ff; color:var(--myo); border-radius:10px; padding:6px 10px; font-weight:700; font-size:16px; }
+  .quick { display:grid; grid-template-columns:repeat(8, 1fr); gap:4px; margin-top:6px; }
+  .quick button { height:44px; border-radius:10px; border:1px dashed var(--myo); background:#faf5ff; color:var(--myo); font-weight:700; font-size:16px; }
+  .b-bottom { position:sticky; bottom:0; display:flex; gap:8px; padding:10px 12px calc(10px + env(safe-area-inset-bottom)); background:rgba(244,244,245,.95); border-top:1px solid var(--line); margin-top:-110px; }
+  .b-bottom .nav { width:52px; border:0; border-radius:12px; background:#e4e4e7; font-size:22px; }
+  .b-bottom .btn { flex:1; font-size:17px; padding:16px; }
+
+  /* ---------- Variant C: boxes + keypad ---------- */
+  .c-ex { background:#fff; margin:10px 8px; border-radius:14px; padding:12px; }
+  .c-exhead { display:flex; justify-content:space-between; align-items:baseline; }
+  .c-exhead h2 { font-size:16px; }
+  .c-boxes { display:grid; grid-template-columns:repeat(4, 1fr); gap:6px; margin-top:8px; }
+  .c-box { position:relative; height:66px; border:1.5px solid var(--line); border-radius:12px; background:#fafafa; padding:14px 4px 4px; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:1px; }
+  .c-box.filled { background:var(--okbg); border-color:#6ee7b7; }
+  .c-box.extra { border-style:dashed; border-color:var(--extra); }
+  .c-box.open { outline:3px solid #93c5fd; outline-offset:1px; }
+  .c-box.add { border-style:dashed; color:var(--muted); font-size:22px; padding:0; background:none; }
+  .c-type { position:absolute; top:3px; left:5px; font-size:10px; font-weight:800; color:var(--t); }
+  .c-ext { position:absolute; top:3px; right:5px; font-size:9px; font-weight:700; color:var(--extra); }
+  .c-tgt { font-size:11px; color:var(--muted); white-space:nowrap; }
+  .c-act { font-size:13px; font-weight:700; white-space:nowrap; }
+  .c-sheet { position:absolute; left:0; right:0; bottom:0; background:#fff; border-radius:16px 16px 0 0; padding:10px 10px calc(10px + env(safe-area-inset-bottom)); box-shadow:0 -6px 24px rgba(0,0,0,.18); }
+  .c-sh-head { display:flex; align-items:center; gap:8px; }
+  .c-sh-head .grow { flex:1; font-size:15px; }
+  .c-sh-head select { border:0; border-radius:8px; height:30px; font-size:12px; font-weight:700; color:#fff; background:var(--t); padding:0 8px; }
+  .c-sh-head .x { border:0; background:#f4f4f5; border-radius:50%; width:30px; height:30px; }
+  .c-sh-info { font-size:13px; margin-top:6px; display:flex; flex-wrap:wrap; gap:6px; align-items:center; }
+  .c-fields { display:flex; gap:6px; margin-top:8px; }
+  .c-field { flex:1; border:1.5px solid var(--line); border-radius:12px; background:#fafafa; padding:4px 6px; text-align:left; min-width:0; }
+  .c-field small { display:block; font-size:11px; color:var(--muted); }
+  .c-field span { display:block; font-size:22px; font-weight:700; min-height:28px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .c-field span.ghost { color:#c4c4cc; }
+  .c-field.on { border-color:var(--ink); background:#fff; }
+  .c-field.wide { flex:2; }
+  .caret { display:inline-block; width:2px; height:22px; background:var(--backoff); vertical-align:-3px; animation:blink 1s steps(1) infinite; }
+  @keyframes blink { 50% { opacity:0; } }
+  .keypad { display:grid; grid-template-columns:repeat(4, 1fr); gap:6px; margin-top:8px; }
+  .keypad button { height:48px; border:0; border-radius:10px; background:#f4f4f5; font-size:22px; font-weight:500; }
+  .keypad button.fn { background:#e4e4e7; font-size:16px; }
+  .keypad button.next { grid-column: span 2; background:var(--ink); color:#fff; font-size:16px; font-weight:600; }
+  .rpe-grid { display:grid; grid-template-columns:repeat(3, 1fr); gap:6px; margin-top:8px; }
+  .rpe-grid button { height:48px; border:1px solid var(--line); border-radius:10px; background:#fff; font-size:20px; font-weight:700; }
+  .rpe-grid button.on { background:var(--ink); color:#fff; }
+  .rpe-grid button.tgt { border:2px solid #93c5fd; }
+  .c-actions { display:flex; gap:6px; margin-top:8px; }
+  .c-actions .btn { flex:1; }
+</style>
+</head>
+<body>
+<div id="proto-bar"></div>
+<div id="phone"><div id="app"></div><div id="overlay"></div></div>
+<aside id="drawer" hidden></aside>
+<script>
+// ============================================================ data (mock)
+const EXERCISES = {
+  squat:    { name:'Squat', short:'Squat', step:2.5 },
+  bench:    { name:'Bench Press', short:'Bench', step:2.5 },
+  pause:    { name:'Paused Squat', short:'Paused Sq', step:2.5 },
+  rdl:      { name:'Romanian Deadlift', short:'RDL', step:2.5 },
+  pulldown: { name:'Lat Pulldown', short:'Pulldown', step:5 },
+  lateral:  { name:'Lateral Raise (one DB)', short:'Lat raise', step:1 },
+  row:      { name:'Barbell Row', short:'Row', step:2.5 },
+  dips:     { name:'Dips (belt load)', short:'Dips', step:null },
+  legpress: { name:'Leg Press', short:'Leg press', step:10 },
+  curl:     { name:'Cable Curl', short:'Curl', step:null },
+};
+const S = (a,b,rpe) => ({ type:'straight', reps:[a,b], rpe });
+const B = (a,b,rpe,pct) => ({ type:'backoff', reps:[a,b], rpe, pct });
+const M = (a,b,rpe,miniReps,miniCount) => ({ type:'myo', reps:[a,b], rpe, miniReps, miniCount });
+const F = (a,b) => ({ type:'failure', reps: a==null ? null : [a,b] });
+const WORKOUTS = [
+  { id:'pl1', name:'Powerlifting Day 1', next:'pl2', exercises:[
+    { pe:'pl1-bench', ex:'bench', sets:[S(3,5,8), B(6,8,8,72), B(6,8,8,72)] },
+    { pe:'pl1-pause', ex:'pause', sets:[S(4,6,7.5), S(4,6,7.5), S(4,6,7.5)] },
+    { pe:'pl1-row',   ex:'row',   sets:[S(8,10,8), S(8,10,8)] },
+    { pe:'pl1-dips',  ex:'dips',  sets:[F(), F()] },
+  ]},
+  { id:'pl2', name:'Powerlifting Day 2', next:'pl1', exercises:[
+    { pe:'pl2-squat',    ex:'squat',    sets:[S(3,5,8), B(5,6,8,75), B(5,6,8,75)] },
+    { pe:'pl2-bench',    ex:'bench',    sets:[S(4,6,8), S(4,6,8)] },
+    { pe:'pl2-pulldown', ex:'pulldown', sets:[M(12,15,9,4,4)] },
+    { pe:'pl2-lateral',  ex:'lateral',  sets:[F(15,20), F(15,20)] },
+  ]},
+  { id:'upper', name:'Upper B', next:null, exercises:[
+    { pe:'up-row',  ex:'row',  sets:[S(6,8,8), S(6,8,8), S(6,8,8)] },
+    { pe:'up-curl', ex:'curl', sets:[M(15,20,9,5,null)] },
+  ]},
+];
+// Last finished Session per Planned Exercise (matched through the Planned Exercise link, sets by order).
+const LAST = {
+  'pl2-squat':    { date:'Thu 28 Nov', sets:[ {type:'straight',load:150,reps:4,rpe:8}, {type:'backoff',load:132.5,reps:6,rpe:8}, {type:'backoff',load:132.5,reps:5,rpe:8.5} ] },
+  'pl2-bench':    { date:'Thu 28 Nov', sets:[ {type:'straight',load:100,reps:6,rpe:8}, {type:'straight',load:100,reps:5,rpe:8.5}, {type:'straight',load:95,reps:6,rpe:8.5} ] },
+  'pl2-pulldown': { date:'Thu 28 Nov', sets:[ {type:'myo',load:55,reps:14,rpe:9,minis:[5,4,4,3]} ] },
+  'pl2-lateral':  { date:'Thu 28 Nov', sets:[ {type:'failure',load:10,reps:17,partials:5}, {type:'failure',load:10,reps:14,partials:4} ] },
+};
+// PLACEHOLDER history: what these mean is open in "History shown while filling in a set".
+const HIST = {
+  squat:{typ:'147.5 × 4 @8', best:'155 × 4 · ≈185'}, bench:{typ:'100 × 5 @8', best:'105 × 5 · ≈125'},
+  pulldown:{typ:'55 × 14 + 15', best:'60 × 12 @9'}, lateral:{typ:'10 × 16', best:'12 × 15'},
+  pause:{typ:'120 × 5 @7.5', best:'130 × 4 @8'}, row:{typ:'90 × 8 @8', best:'100 × 6 @9'},
+};
+const TYPES = [['straight','Straight'],['backoff','Backoff'],['myo','Myo-rep'],['failure','To Failure']];
+const TYPE_SHORT = { straight:'S', backoff:'B', myo:'M', failure:'F' };
+const RPES = [6,6.5,7,7.5,8,8.5,9,9.5,10];
+// Helms et al. 2016 RPE → %1RM, reps 1–8 (ADR 0002)
+const HELMS = { 10:[100,95.5,92.2,89.2,86.3,83.7,81.1,78.6], 9.5:[97.8,93.9,90.7,87.8,85,82.4,79.9,77.4],
+  9:[95.5,92.2,89.2,86.3,83.7,81.1,78.6,76.2], 8.5:[93.9,90.7,87.8,85,82.4,79.9,77.4,75.1],
+  8:[92.2,89.2,86.3,83.7,81.1,78.6,76.2,73.9], 7.5:[90.7,87.8,85,82.4,79.9,77.4,75.1,72.3],
+  7:[89.2,86.3,83.7,81.1,78.6,76.2,73.9,70.7] };
+
+// ============================================================ state
+const state = { variant:'A', session:null, lastFinished:null, startPromptDismissed:false,
+  dialog:null, sheet:null, toast:null, ui:{ B:{}, C:{ open:null } }, drawer:false, seed:'fresh' };
+let uidN = 0; const uid = () => 'u' + (++uidN);
+const $ = s => document.querySelector(s);
+const hhmm = t => t ? new Date(t).toLocaleTimeString([], { hour:'2-digit', minute:'2-digit' }) : '';
+const kg = n => n == null ? '' : String(+(+n).toFixed(2));
+const esc = s => String(s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+
+// ============================================================ domain helpers
+const filled = st => st.reps != null;
+function repStr(r) { return !r ? '' : r[0] === r[1] ? `${r[0]}` : `${r[0]}–${r[1]}`; }
+function fmtTarget(t) {
+  if (!t) return '';
+  const r = repStr(t.reps), rpe = t.rpe ? ` @${t.rpe}` : '';
+  if (t.type === 'straight') return r + rpe;
+  if (t.type === 'backoff') return r + rpe + (t.pct ? ` · ${t.pct}%` : '');
+  if (t.type === 'myo') return `${r}${rpe} + ${t.miniCount ? t.miniCount + '×' : ''}${t.miniReps || '?'}`;
+  return (r ? r + ' ' : '') + 'to failure';
+}
+function fmtSet(x) {
+  if (!x || x.reps == null) return '—';
+  let s = (x.load != null ? kg(x.load) + ' × ' : '') + x.reps;
+  if (x.type === 'failure') s += (x.partials ? ` +${x.partials}p` : '') + ' (fail)';
+  else if (x.rpe != null) s += ' @' + x.rpe;
+  if (x.type === 'myo' && x.minis && x.minis.filter(m => m != null).length) s += ' + ' + x.minis.filter(m => m != null).join('·');
+  return s;
+}
+function e1rm(load, reps, rpe) {
+  if (load == null || reps == null || rpe == null || reps < 1 || reps > 8 || !HELMS[rpe]) return null;
+  return load / (HELMS[rpe][reps - 1] / 100);
+}
+const setE1rm = st => e1rm(st.load, st.reps, st.type === 'failure' ? 10 : st.rpe);
+function backoffSuggestion(ex, i) {
+  const st = ex.sets[i];
+  if (st.type !== 'backoff' || !st.target || !st.target.pct) return null;
+  for (let j = i - 1; j >= 0; j--) {
+    if (ex.sets[j].type === 'backoff') continue;
+    const e = setE1rm(ex.sets[j]);
+    if (!e) return { why: `set ${j + 1} has no e1RM yet` };
+    const step = EXERCISES[ex.ex].step || 0.5;
+    return { load: Math.round(e * st.target.pct / 100 / step) * step, e1rm: e, pct: st.target.pct, ref: j };
+  }
+  return { why: 'no earlier non-Backoff set' };
+}
+const lastFor = ex => ex.pe ? LAST[ex.pe] || null : null;
+const lastSetFor = (ex, i) => { const l = lastFor(ex); return l ? l.sets[i] || null : null; };
+const hist = ex => HIST[ex.ex] || null;
+
+function newSet(target, extra, type) {
+  return { uid:uid(), type: type || (target ? target.type : 'straight'), target: target ? { ...target } : null,
+    load:null, reps:null, rpe:null, partials:null, minis:[], loggedAt:null, extra: !!extra };
+}
+function copyPlannedExercise(pe) {
+  const last = LAST[pe.pe], n = Math.max(pe.sets.length, last ? last.sets.length : 0);
+  const sets = [];
+  for (let i = 0; i < n; i++) sets.push(newSet(pe.sets[Math.min(i, pe.sets.length - 1)], i >= pe.sets.length));
+  return { uid:uid(), ex:pe.ex, pe:pe.pe, planned:pe.sets.length, sets };
+}
+function createSession(workoutId) {
+  const w = WORKOUTS.find(w => w.id === workoutId);
+  state.session = { status:'not_started', workoutId: w ? w.id : null, name: w ? w.name : 'Ad hoc Session',
+    createdAt: Date.now(), startedAt:null, endedAt:null, exercises: w ? w.exercises.map(copyPlannedExercise) : [] };
+  state.ui = { B:{}, C:{ open:null } }; state.startPromptDismissed = false;
+}
+function applyToSet(st, patch) {
+  const was = filled(st);
+  Object.assign(st, patch);
+  if (patch.type) { if (st.type !== 'myo') st.minis = []; if (st.type !== 'failure') st.partials = null; }
+  if (!was && filled(st)) {
+    if (!st.loggedAt) st.loggedAt = Date.now();
+    const s = state.session;
+    if (s.status === 'not_started' && !state.startPromptDismissed) state.dialog = 'start';
+  }
+}
+function addSet(ex) {
+  const prev = ex.sets[ex.sets.length - 1];
+  const st = newSet(prev ? prev.target : null, !!ex.pe && ex.sets.length >= ex.planned, prev ? prev.type : 'straight');
+  ex.sets.push(st);
+  return st;
+}
+function findSet(uidv) {
+  for (const ex of state.session.exercises) { const st = ex.sets.find(x => x.uid === uidv); if (st) return { ex, st, i: ex.sets.indexOf(st) }; }
+  return {};
+}
+const findEx = u => state.session.exercises.find(e => e.uid === u);
+const allSets = s => s.exercises.flatMap(e => e.sets);
+function elapsed(s) {
+  if (!s.startedAt) return '';
+  const m = Math.floor((Date.now() - s.startedAt) / 60000);
+  return `${Math.floor(m / 60)}:${String(m % 60).padStart(2, '0')}`;
+}
+function statusLine(s) {
+  const n = allSets(s).filter(filled).length, t = allSets(s).length;
+  const c = `<span data-count>${n}/${t} sets</span>`;
+  return s.status === 'not_started' ? `Not started · created ${hhmm(s.createdAt)} · ${c}`
+    : `⏱ <span data-elapsed>${elapsed(s)}</span> · since ${hhmm(s.startedAt)} · ${c}`;
+}
+function startStopBtn(s, cls = 'btn small') {
+  return s.status === 'not_started' ? `<button class="${cls} ok" data-action="start">Start</button>`
+    : `<button class="${cls}" data-action="askFinish">Finish</button>`;
+}
+function rpeOptions(sel) { return `<option value="">–</option>` + RPES.map(r => `<option ${sel === r ? 'selected' : ''} value="${r}">${r}</option>`).join(''); }
+function typeOptions(sel) { return TYPES.map(([k, n]) => `<option value="${k}" ${sel === k ? 'selected' : ''}>${n}</option>`).join(''); }
+
+// ============================================================ shared screens
+function viewHome() {
+  const lf = state.lastFinished, lw = lf && WORKOUTS.find(w => w.id === lf.workoutId);
+  const next = lw && lw.next ? WORKOUTS.find(w => w.id === lw.next) : null;
+  const why = !lf ? 'No finished Sessions yet.' : !lw ? `Your last Session (${lf.date}) was ad hoc, so there's no suggestion.`
+    : !next ? `${lw.name} has no next Workout.` : `Follows ${esc(lw.name)} (finished ${lf.date}).`;
+  return `<div class="home"><h1>Train</h1>
+    ${next ? `<div class="card next-card"><div class="muted" style="font-size:12px;text-transform:uppercase">Next up</div>
+      <h2 style="font-size:22px;margin:2px 0">${esc(next.name)}</h2><div class="muted" style="font-size:13px">${why}</div>
+      <div style="font-size:13px;margin-top:6px">${next.exercises.map(pe => EXERCISES[pe.ex].name).join(' · ')}</div>
+      <button class="btn block" data-action="create" data-w="${next.id}">Create Session</button>
+      <div class="muted" style="font-size:12px;margin-top:6px">You can create it now and press Start at the gym.</div></div>`
+    : `<div class="card"><div class="muted">${why}</div></div>`}
+    <div class="card"><h3 style="font-size:15px;margin-bottom:4px">Or pick a Workout</h3>
+      ${WORKOUTS.filter(w => w !== next).map(w => `<button class="pick" data-action="create" data-w="${w.id}"><span>${esc(w.name)}</span><span class="muted">Create ›</span></button>`).join('')}
+      <button class="pick" data-action="create" data-w=""><span>Ad hoc Session</span><span class="muted">Start empty ›</span></button>
+    </div></div>`;
+}
+function viewFinished(s) {
+  const dur = Math.round((s.endedAt - s.startedAt) / 60000);
+  return `<div class="hdr"><div class="grow"><h1>${esc(s.name)}</h1><div class="sub">Finished · ${hhmm(s.startedAt)}–${hhmm(s.endedAt)} (${Math.floor(dur / 60)}h ${dur % 60}m)</div></div></div>
+    <div class="card">${s.exercises.map(ex => `<div class="sum-ex"><b>${EXERCISES[ex.ex].name}</b>
+      ${ex.sets.map((st, i) => `<div class="sum-set"><span>${i + 1}. ${TYPES.find(t => t[0] === st.type)[1]}${st.extra ? ' <span class="tag-extra">Extra</span>' : ''}</span>
+        <span>${st.target ? `<span class="muted">planned ${fmtTarget(st.target)} →</span> ` : ''}<b>${fmtSet(st)}</b></span></div>`).join('')}</div>`).join('')
+      || '<div class="muted">Nothing logged.</div>'}</div>
+    <div style="padding:0 12px;display:flex;flex-direction:column;gap:8px">
+      <button class="btn secondary block" data-action="saveAsWorkout">Save as Workout…</button>
+      <button class="btn block" data-action="done">Done</button></div>`;
+}
+function renderOverlay() {
+  const s = state.session; let h = '';
+  const cOpen = state.variant === 'C' && s && s.status !== 'finished' && state.ui.C.open;
+  if (cOpen) h += sheetC(s);
+  if (state.sheet === 'addExercise') {
+    h += `<div class="scrim" data-action="closeSheet"></div><div class="sheet"><h3 style="margin-bottom:6px">Add exercise</h3>
+      ${Object.entries(EXERCISES).map(([k, e]) => `<button class="pick" data-action="pickExercise" data-k="${k}"><span>${e.name}</span><span class="muted">${e.step ? '±' + e.step + ' kg' : 'no step'}</span></button>`).join('')}
+      <div class="muted" style="font-size:12px;margin-top:8px">Added exercises are ad hoc: no targets, nothing to match last time against.</div></div>`;
+  }
+  if (state.dialog === 'start') {
+    h += `<div class="scrim"></div><div class="dialog"><h3>Start the Session now?</h3>
+      <div class="muted">You filled in a set before pressing Start. Starting now records ${hhmm(Date.now())} as the start time.</div>
+      <div class="actions"><button class="btn secondary" data-action="dismissStart">Not yet</button><button class="btn ok" data-action="start">Start now</button></div></div>`;
+  }
+  if (state.dialog === 'finish') {
+    const sets = allSets(s), n = sets.filter(filled).length, empty = sets.length - n;
+    const first = Math.min(...sets.filter(filled).map(x => x.loggedAt));
+    h += `<div class="scrim" data-action="closeDialog"></div><div class="dialog"><h3>Finish ${esc(s.name)}?</h3>
+      <div>${n} set${n === 1 ? '' : 's'} filled in.${empty ? ` <b>${empty} empty box${empty === 1 ? '' : 'es'}</b> will be dropped.` : ''}</div>
+      ${s.status === 'not_started' && n ? `<div class="muted" style="margin-top:4px">You never pressed Start: the start time will be the first set's time (${hhmm(first)}).</div>` : ''}
+      <div class="actions"><button class="btn secondary" data-action="closeDialog">Keep going</button><button class="btn" data-action="finish" ${n ? '' : 'disabled'}>Finish</button></div>
+      <button class="btn ghost block" style="margin-top:8px;color:var(--failure)" data-action="deleteSession">Delete Session</button></div>`;
+  }
+  if (state.toast) h += `<div id="toast">${state.toast}</div>`;
+  $('#overlay').innerHTML = h;
+  $('#app').classList.toggle('pad-sheet', !!cOpen);
+}
+
+// ============================================================ Variant A: inline rows
+function viewA(s) {
+  return `<div class="hdr"><div class="grow"><h1>${esc(s.name)}</h1><div class="sub">${statusLine(s)}</div></div>${startStopBtn(s)}</div>
+    ${s.status === 'not_started' ? `<div class="a-startbanner"><div style="flex:1">Not started yet. Press Start at the gym, or just fill in a set.</div>${startStopBtn(s)}</div>` : ''}
+    ${s.exercises.map(ex => exA(ex)).join('')}
+    <div class="a-foot"><button class="btn secondary block" data-action="addExercise">+ Add exercise</button>
+      ${s.status === 'in_progress' ? `<button class="btn block" data-action="askFinish">Finish Session</button>` : ''}</div>`;
+}
+function exA(ex) {
+  const E = EXERCISES[ex.ex], last = lastFor(ex), h = hist(ex);
+  return `<section class="a-ex"><div class="a-exhead"><h2>${E.name}</h2><span class="muted" style="font-size:12px">${ex.pe ? `planned ${ex.planned} · last ${last ? last.date : '—'}` : 'ad hoc'}</span></div>
+    ${h ? `<div class="hist">Typically ${h.typ} · Best ${h.best} <span class="ph">placeholder</span></div>` : ''}
+    <div class="a-grid a-gridhead"><span></span><span>Type</span><span>Target</span><span style="text-align:center">kg</span><span style="text-align:center">Reps</span><span style="text-align:center">RPE</span></div>
+    ${ex.sets.map((st, i) => rowA(ex, st, i)).join('')}
+    <button class="a-addset" data-action="addSet" data-ex="${ex.uid}">+ Add set</button></section>`;
+}
+function sugTextA(ex, i) {
+  const sug = backoffSuggestion(ex, i);
+  if (!sug) return '';
+  return sug.load != null ? `Use ${kg(sug.load)} kg <small>(${sug.pct}% of ≈${Math.round(sug.e1rm)})</small>` : `No suggestion: ${sug.why}`;
+}
+function rowA(ex, st, i) {
+  const last = lastSetFor(ex, i), sug = backoffSuggestion(ex, i);
+  const loadPh = sug && sug.load != null ? kg(sug.load) : last && last.load != null ? kg(last.load) : '';
+  const repsPh = last ? last.reps : st.target && st.target.reps ? st.target.reps[1] : '';
+  return `<div class="a-row ${filled(st) ? 'filled' : ''} ${st.extra ? 'extra' : ''}" data-row="${st.uid}">
+    <div class="a-grid"><span class="a-idx">${i + 1}</span>
+      <select class="typesel t-${st.type}" data-change="setType" data-set="${st.uid}">${typeOptions(st.type)}</select>
+      <span class="a-target">${st.target ? fmtTarget(st.target) : '<span class="muted">no target</span>'}</span>
+      <input data-key="${st.uid}-load" data-change="field" data-set="${st.uid}" data-field="load" inputmode="decimal" value="${kg(st.load)}" placeholder="${loadPh}">
+      <input data-key="${st.uid}-reps" data-change="field" data-set="${st.uid}" data-field="reps" inputmode="numeric" pattern="[0-9]*" value="${st.reps ?? ''}" placeholder="${repsPh}">
+      ${st.type === 'failure' ? '<span class="rpe10">10</span>' : `<select class="rpe" data-change="field" data-set="${st.uid}" data-field="rpe">${rpeOptions(st.rpe)}</select>`}
+    </div>
+    <div class="a-sub">${st.extra ? '<span class="tag-extra">Extra Set</span>' : ''}
+      ${last ? `<span class="muted">last: ${fmtSet(last)}</span>` : ex.pe ? '' : '<span class="muted">nothing to match</span>'}
+      ${st.type === 'backoff' ? `<button class="chip hint" data-action="useSugA" data-set="${st.uid}" data-sug="${st.uid}" ${sug && sug.load != null ? '' : 'hidden'}>${sugTextA(ex, i)}</button>
+        <span class="muted" data-sugwhy="${st.uid}" ${sug && sug.load == null ? '' : 'hidden'}>${sug && sug.why ? 'No suggestion: ' + sug.why : ''}</span>` : ''}
+      ${st.type === 'myo' ? '<span class="muted">reps = Activation</span>' : ''}
+      ${st.type === 'failure' ? `<span>Partials</span><input class="small" data-change="field" data-set="${st.uid}" data-field="partials" inputmode="numeric" value="${st.partials ?? ''}" placeholder="${last && last.partials ? last.partials : '0'}">` : ''}
+    </div>
+    ${st.type === 'myo' ? `<div class="a-myo"><span>Mini-sets</span>
+      ${st.minis.map((m, k) => `<input data-key="${st.uid}-m${k}" data-change="mini" data-set="${st.uid}" data-k="${k}" inputmode="numeric" value="${m ?? ''}" placeholder="${last && last.minis && last.minis[k] != null ? last.minis[k] : ''}">`).join('')}
+      <button class="add" data-action="addMiniA" data-set="${st.uid}">+</button>
+      <span class="muted">${st.target && st.target.miniReps ? `target ${st.target.miniCount ? st.target.miniCount + ' × ' : ''}${st.target.miniReps}` : ''}</span></div>` : ''}
+  </div>`;
+}
+function patchA() {
+  const s = state.session; if (!s) return;
+  for (const ex of s.exercises) ex.sets.forEach((st, i) => {
+    const row = document.querySelector(`[data-row="${st.uid}"]`); if (!row) return;
+    row.classList.toggle('filled', filled(st));
+    const sug = backoffSuggestion(ex, i), b = row.querySelector(`[data-sug]`), w = row.querySelector('[data-sugwhy]');
+    if (b) { b.hidden = !(sug && sug.load != null); if (!b.hidden) b.innerHTML = sugTextA(ex, i); }
+    if (w) { w.hidden = !(sug && sug.load == null); w.textContent = sug && sug.why ? 'No suggestion: ' + sug.why : ''; }
+    const li = row.querySelector(`[data-field="load"]`);
+    if (li) { const last = lastSetFor(ex, i); li.placeholder = sug && sug.load != null ? kg(sug.load) : last && last.load != null ? kg(last.load) : ''; }
+  });
+  document.querySelectorAll('[data-count]').forEach(el => { const a = allSets(s); el.textContent = `${a.filter(filled).length}/${a.length} sets`; });
+}
+
+// ============================================================ Variant B: one set at a time
+function draftOf(st) { return { uid:st.uid, load:st.load, reps:st.reps, rpe:st.rpe, partials:st.partials, minis:[...st.minis], dirty:false, prefilled:false }; }
+function bCursor(s) {
+  const u = state.ui.B;
+  let ex = findEx(u.exUid) || s.exercises.find(e => e.sets.some(x => !filled(x))) || s.exercises[0];
+  if (!ex) return {};
+  let st = ex.sets.find(x => x.uid === u.setUid) || ex.sets.find(x => !filled(x)) || ex.sets[0];
+  u.exUid = ex.uid; u.setUid = st ? st.uid : null;
+  if (!st) return { ex };
+  const i = ex.sets.indexOf(st);
+  if (!u.draft || u.draft.uid !== st.uid) {
+    u.draft = draftOf(st);
+    const sug = backoffSuggestion(ex, i);
+    if (st.load == null && sug && sug.load != null) { u.draft.load = sug.load; u.draft.prefilled = true; }
+  }
+  return { ex, st, i, d:u.draft };
+}
+function bSaveDraft() {
+  const u = state.ui.B, d = u.draft; if (!d || !d.dirty) return;
+  const { st } = findSet(d.uid); if (!st) return;
+  applyToSet(st, { load:d.load, reps:d.reps, rpe:d.rpe, partials:d.partials, minis:[...d.minis] }); d.dirty = false;
+}
+function bGo(exUid, setUid) { bSaveDraft(); Object.assign(state.ui.B, { exUid, setUid, draft:null }); }
+function viewB(s) {
+  const { ex, st, i, d } = bCursor(s);
+  const head = `<div class="hdr"><div class="grow"><h1>${esc(s.name)}</h1><div class="sub">${statusLine(s)}</div></div>${startStopBtn(s)}</div>
+    <div class="b-strip">${s.exercises.map(e => { const n = e.sets.filter(filled).length;
+      return `<button class="b-pill ${e === ex ? 'on' : ''} ${n === e.sets.length ? 'done' : ''}" data-action="bGoEx" data-ex="${e.uid}">${EXERCISES[e.ex].short} <small>${n}/${e.sets.length}</small></button>`; }).join('')}
+      <button class="b-pill" data-action="addExercise">+ Exercise</button></div>`;
+  if (!ex) return head + `<div class="card muted">No exercises yet. Add one above.</div>`;
+  if (!st) return head + `<div class="card muted">No sets. <button class="btn small" data-action="addSet" data-ex="${ex.uid}">+ Add set</button></div>`;
+  const E = EXERCISES[ex.ex], last = lastSetFor(ex, i), h = hist(ex), sug = backoffSuggestion(ex, i);
+  const ghostLoad = sug && sug.load != null ? sug.load : last ? last.load : null;
+  const t = st.target;
+  const field = (label, f, step, extra = '') => `<div class="b-field"><label>${label} ${extra}</label><div class="stepper">
+      <button data-action="bStep" data-f="${f}" data-d="-1">−</button>
+      <input data-change="bDraft" data-f="${f}" inputmode="${f === 'load' ? 'decimal' : 'numeric'}" value="${f === 'load' ? kg(d[f]) : d[f] ?? ''}" placeholder="${f === 'load' ? kg(ghostLoad) : f === 'reps' ? (last ? last.reps : t && t.reps ? t.reps[1] : '–') : (last && last.partials) || '0'}">
+      <button data-action="bStep" data-f="${f}" data-d="1">+</button></div></div>`;
+  return head + `<div class="b-main">
+    <div class="b-title"><h2>${E.name}</h2><span class="muted">Set ${i + 1} of ${ex.sets.length}</span></div>
+    <div class="b-dots">${ex.sets.map((x, k) => `<button class="b-dot ${filled(x) ? 'filled' : ''} ${x.extra ? 'extra' : ''} ${k === i ? 'on' : ''}" data-action="bGoSet" data-set="${x.uid}">${k + 1}</button>`).join('')}
+      <button class="b-dot add" data-action="addSet" data-ex="${ex.uid}">+</button></div>
+    <div class="card" style="margin:0 0 10px">
+      <div class="b-types">${TYPES.map(([k, n]) => `<button class="t-${k} ${st.type === k ? 'on' : ''}" data-action="bType" data-t="${k}">${n}</button>`).join('')}</div>
+      <div class="muted" style="font-size:12px">TARGET ${st.extra ? '<span class="tag-extra">Extra Set: beyond plan</span>' : ''}</div>
+      <div class="b-target">${t ? fmtTarget(t) : '<span class="muted">none (ad hoc)</span>'}</div>
+      <dl class="b-hist"><dt>Last time</dt><dd>${last ? fmtSet(last) + ` <span class="muted" style="font-weight:400">${lastFor(ex).date}</span>` : ex.pe ? '—' : 'nothing to match'}</dd>
+        ${h ? `<dt>Typically</dt><dd>${h.typ}</dd><dt>Best</dt><dd>${h.best} <span class="ph">placeholder</span></dd>` : ''}
+        ${st.type === 'backoff' ? `<dt>Backoff</dt><dd>${sug && sug.load != null ? `${sug.pct}% of ≈${Math.round(sug.e1rm)} (set ${sug.ref + 1}) = ${kg(sug.load)}` : sug ? sug.why : 'no % planned'}</dd>` : ''}</dl>
+    </div>
+    ${field('Load kg', 'load', E.step, d.prefilled ? '<span class="badge">pre-filled from backoff %</span>' : E.step ? `<span class="muted" style="text-transform:none">step ${E.step}</span>` : '')}
+    ${field(st.type === 'myo' ? 'Activation reps' : st.type === 'failure' ? 'Full reps' : 'Reps', 'reps', 1)}
+    ${st.type === 'failure' ? field('Partial reps', 'partials', 1, '<span class="muted" style="text-transform:none">RPE is always 10</span>')
+      : `<div class="b-field"><label>RPE${st.type === 'myo' ? ' (Activation)' : ''}</label><div class="rpe-row">${RPES.map(r => `<button class="${d.rpe === r ? 'on' : ''} ${t && t.rpe === r ? 'tgt' : ''}" data-action="bRpe" data-v="${r}">${r}</button>`).join('')}</div></div>`}
+    ${st.type === 'myo' ? `<div class="b-field"><label>Mini-sets ${t && t.miniReps ? `<span class="muted" style="text-transform:none">target ${t.miniCount ? t.miniCount + ' × ' : ''}${t.miniReps}</span>` : ''}</label>
+      <div class="minis">${d.minis.map((m, k) => `<button class="mini-chip" data-action="bRmMini" data-k="${k}">${m} ✕</button>`).join('') || '<span class="muted" style="font-size:13px">Tap a number to add each mini-set</span>'}</div>
+      <div class="quick">${[1,2,3,4,5,6,7,8].map(n => `<button data-action="bAddMini" data-v="${n}">${n}</button>`).join('')}</div></div>` : ''}
+    </div>
+    <div class="b-bottom"><button class="nav" data-action="bPrev">‹</button>
+      <button class="btn ok" data-action="bLog">${filled(st) && !d.dirty ? 'Next set' : filled(st) ? 'Save changes' : 'Log set ✓'}</button>
+      <button class="nav" data-action="bNext">›</button></div>`;
+}
+function bNeighbour(dir) {
+  const s = state.session, flat = s.exercises.flatMap(e => e.sets.map(st => ({ e, st })));
+  const k = flat.findIndex(x => x.st.uid === state.ui.B.setUid) + dir;
+  return flat[k] || null;
+}
+
+// ============================================================ Variant C: boxes + keypad
+function viewC(s) {
+  const o = state.ui.C.open;
+  return `<div class="hdr"><div class="grow"><h1>${esc(s.name)}</h1><div class="sub">${statusLine(s)}</div></div>${startStopBtn(s)}</div>
+    ${s.exercises.map(ex => { const last = lastFor(ex), h = hist(ex);
+      return `<section class="c-ex"><div class="c-exhead"><h2>${EXERCISES[ex.ex].name}</h2><span class="muted" style="font-size:12px">${ex.pe ? `last ${last ? last.date : '—'}` : 'ad hoc'}</span></div>
+      ${h ? `<div class="hist">Typ ${h.typ} · Best ${h.best} <span class="ph">placeholder</span></div>` : ''}
+      <div class="c-boxes">${ex.sets.map(st => `<button class="c-box t-${st.type} ${filled(st) ? 'filled' : ''} ${st.extra ? 'extra' : ''} ${o && o.setUid === st.uid ? 'open' : ''}" data-action="cOpen" data-set="${st.uid}">
+        <span class="c-type">${TYPE_SHORT[st.type]}</span>${st.extra ? '<span class="c-ext">EXTRA</span>' : ''}
+        <span class="c-tgt">${st.target ? fmtTarget(st.target).replace(' · ', ' ').replace('to failure', 'fail') : '—'}</span>
+        <span class="c-act">${filled(st) ? (st.load != null ? kg(st.load) + '×' : '') + st.reps + (st.type === 'myo' && st.minis.length ? '+' + st.minis.length : '') : st.load != null ? `<span class="muted">${kg(st.load)}</span>` : ''}</span></button>`).join('')}
+        <button class="c-box add" data-action="cAddSet" data-ex="${ex.uid}">+</button></div></section>`; }).join('')}
+    <div class="a-foot"><button class="btn secondary block" data-action="addExercise">+ Add exercise</button>
+      ${s.status === 'in_progress' ? `<button class="btn block" data-action="askFinish">Finish Session</button>` : ''}</div>`;
+}
+function cFields(st) { return st.type === 'myo' ? ['load', 'reps', 'rpe', 'mini'] : st.type === 'failure' ? ['load', 'reps', 'partials'] : ['load', 'reps', 'rpe']; }
+function cOpenSet(setUid) {
+  const { st } = findSet(setUid); if (!st) { state.ui.C.open = null; return; }
+  state.ui.C.open = { setUid, field:'load', buf:'', draft:draftOf(st) };
+}
+function cGhost(ex, i, f) {
+  const last = lastSetFor(ex, i), sug = backoffSuggestion(ex, i);
+  if (f === 'load') return sug && sug.load != null ? null : last ? last.load : null; // backoff: hint chip, not ghost
+  if (f === 'reps') return last ? last.reps : null;
+  if (f === 'partials') return last ? last.partials : null;
+  return null;
+}
+function sheetC(s) {
+  const o = state.ui.C.open, { ex, st, i } = findSet(o.setUid); if (!st) return '';
+  const d = o.draft, E = EXERCISES[ex.ex], last = lastSetFor(ex, i), h = hist(ex), sug = backoffSuggestion(ex, i);
+  const label = { load:'kg', reps: st.type === 'myo' ? 'Activation' : st.type === 'failure' ? 'Full reps' : 'Reps', rpe:'RPE', partials:'Partials', mini:'Mini-sets' };
+  const disp = f => {
+    const on = o.field === f, caret = on ? '<i class="caret"></i>' : '';
+    if (f === 'mini') return `<span>${d.minis.join('·')}${d.minis.length && (on && o.buf) ? '·' : ''}${on ? o.buf : ''}${caret}</span>`;
+    if (on && o.buf !== '') return `<span>${o.buf}${caret}</span>`;
+    const v = f === 'load' ? kg(d[f]) : d[f];
+    if (v !== '' && v != null) return `<span>${v}${caret}</span>`;
+    const g = cGhost(ex, i, f);
+    return `<span class="ghost">${g != null ? (f === 'load' ? kg(g) : g) : '–'}</span>`;
+  };
+  const isLast = cFields(st).indexOf(o.field) === cFields(st).length - 1;
+  const pad = o.field === 'rpe'
+    ? `<div class="rpe-grid">${RPES.map(r => `<button class="${d.rpe === r ? 'on' : ''} ${st.target && st.target.rpe === r ? 'tgt' : ''}" data-action="cRpe" data-v="${r}">${r}</button>`).join('')}</div>`
+    : `<div class="keypad">${['1','2','3','del','4','5','6','minus','7','8','9','plus','.','0','next'].map(k => {
+        const lab = { del:'⌫', minus: o.field === 'load' ? `−${E.step || 0.5}` : '−1', plus: o.field === 'mini' ? 'same' : o.field === 'load' ? `+${E.step || 0.5}` : '+1',
+          next: o.field === 'mini' ? 'Add mini-set' : isLast ? 'Save · next ›' : 'Next ›' }[k] || k;
+        const off = (k === '.' && o.field !== 'load') || (k === 'minus' && o.field === 'mini');
+        return `<button class="${['del','minus','plus'].includes(k) ? 'fn' : ''} ${k === 'next' ? 'next' : ''}" data-action="cKey" data-k="${k}" ${off ? 'disabled style="opacity:.3"' : ''}>${lab}</button>`; }).join('')}</div>`;
+  return `<div class="c-sheet">
+    <div class="c-sh-head"><div class="grow"><b>${E.name}</b> · set ${i + 1}${st.extra ? ' <span class="tag-extra">Extra Set</span>' : ''}</div>
+      <select class="t-${st.type}" data-change="cType">${typeOptions(st.type)}</select><button class="x" data-action="cClose">✕</button></div>
+    <div class="c-sh-info"><span>Target <b>${st.target ? fmtTarget(st.target) : 'none'}</b></span><span>Last <b>${last ? fmtSet(last) : '—'}</b></span>
+      ${last ? `<button class="chip" data-action="cSameAsLast">Same as last</button>` : ''}</div>
+    ${h ? `<div class="c-sh-info muted">Typically ${h.typ} · Best ${h.best} <span class="ph">placeholder</span></div>` : ''}
+    ${st.type === 'backoff' ? `<div class="c-sh-info">${sug && sug.load != null ? `<button class="chip hint" data-action="cUseSug">Suggested ${kg(sug.load)} kg (${sug.pct}% of ≈${Math.round(sug.e1rm)}) · Use</button>` : `<span class="muted">No load suggestion: ${sug ? sug.why : 'no % planned'}</span>`}</div>` : ''}
+    ${st.type === 'failure' ? '<div class="c-sh-info muted">RPE is always 10 for To Failure.</div>' : ''}
+    <div class="c-fields">${cFields(st).map(f => `<button class="c-field ${o.field === f ? 'on' : ''} ${f === 'mini' ? 'wide' : ''}" data-action="cField" data-f="${f}"><small>${label[f]}</small>${disp(f)}</button>`).join('')}</div>
+    ${pad}
+    <div class="c-actions"><button class="btn secondary" data-action="cSave">Save</button><button class="btn ok" data-action="cSaveNext">Save · next set ›</button></div></div>`;
+}
+function cCommit() {
+  const o = state.ui.C.open; if (!o) return;
+  if (o.field === 'mini' && o.buf !== '') { o.draft.minis.push(parseInt(o.buf)); o.buf = ''; }
+  const d = o.draft, { st } = findSet(o.setUid);
+  if (st && d.dirty) applyToSet(st, { load:d.load, reps:d.reps, rpe:d.rpe, partials:d.partials, minis:[...d.minis] });
+  d.dirty = false;
+}
+function cNextSetUid() {
+  const flat = allSets(state.session), k = flat.findIndex(x => x.uid === state.ui.C.open.setUid);
+  return flat[k + 1] ? flat[k + 1].uid : null;
+}
+
+// ============================================================ wiring
+const VIEWS = { A:{ name:'Inline rows', view:viewA, patch:patchA }, B:{ name:'One set at a time', view:viewB, patch(){} }, C:{ name:'Boxes + keypad', view:viewC, patch(){} } };
+const KEYS = Object.keys(VIEWS);
+
+function render() {
+  const app = $('#app'), top = app.scrollTop, s = state.session;
+  app.innerHTML = !s ? viewHome() : s.status === 'finished' ? viewFinished(s) : VIEWS[state.variant].view(s);
+  app.scrollTop = top;
+  renderOverlay(); renderBar(); renderDrawer();
+  if (state.focusAfter) { const el = $(state.focusAfter); state.focusAfter = null; if (el) el.focus(); }
+}
+function renderBar() {
+  $('#proto-bar').innerHTML = `<button data-action="prevV" title="previous variant (←)">‹</button>
+    <span class="pv-label">${state.variant} · ${VIEWS[state.variant].name}</span>
+    <button data-action="nextV" title="next variant (→)">›</button><button data-action="toggleDrawer">state</button>`;
+}
+function renderDrawer() {
+  const d = $('#drawer'); d.hidden = !state.drawer; if (!state.drawer) return;
+  const json = JSON.stringify({ variant:state.variant, session:state.session, lastFinished:state.lastFinished, startPromptDismissed:state.startPromptDismissed, ui:state.ui },
+    (k, v) => (['loggedAt','createdAt','startedAt','endedAt'].includes(k) && v) ? hhmm(v) : v, 2);
+  d.innerHTML = `<div><b>PROTOTYPE state</b> · seed scenario:</div><div style="margin:6px 0 10px">${Object.keys(SEEDS).map(k => `<button class="${state.seed === k ? 'on' : ''}" data-action="seed" data-k="${k}">${k}</button>`).join('')}</div><pre>${esc(json)}</pre>`;
+}
+function setVariant(v) {
+  state.variant = v; const u = new URL(location); u.searchParams.set('variant', v); history.replaceState(null, '', u); render();
+}
+let toastT;
+function toast(msg) { state.toast = msg; clearTimeout(toastT); toastT = setTimeout(() => { state.toast = null; renderOverlay(); }, 3200); }
+let afterT;
+function afterInput() { // don't re-render under a focused input (iOS keyboard) or a button being tapped: patch instead
+  clearTimeout(afterT);
+  afterT = setTimeout(() => { VIEWS[state.variant].patch(); renderOverlay(); renderDrawer(); }, 0);
+}
+const num = v => v === '' || v == null ? null : Number(v);
+
+const ACT = {
+  prevV: () => setVariant(KEYS[(KEYS.indexOf(state.variant) + KEYS.length - 1) % KEYS.length]),
+  nextV: () => setVariant(KEYS[(KEYS.indexOf(state.variant) + 1) % KEYS.length]),
+  toggleDrawer: () => { state.drawer = !state.drawer; renderDrawer(); },
+  seed: el => seed(el.dataset.k),
+  create: el => { createSession(el.dataset.w || null); render(); },
+  start: () => { const s = state.session; s.status = 'in_progress'; s.startedAt = Date.now(); state.dialog = null; render(); },
+  dismissStart: () => { state.startPromptDismissed = true; state.dialog = null; toast("Set saved. If you never press Start, Finish uses the first set's time as the start."); render(); },
+  askFinish: () => { if (state.variant === 'B') bSaveDraft(); if (state.variant === 'C') { cCommit(); state.ui.C.open = null; } state.dialog = 'finish'; render(); },
+  closeDialog: () => { state.dialog = null; render(); },
+  finish: () => {
+    const s = state.session, sets = allSets(s).filter(filled);
+    s.startedAt = s.startedAt || Math.min(...sets.map(x => x.loggedAt));
+    for (const ex of s.exercises) { ex.sets = ex.sets.filter(filled); ex.sets.forEach(st => st.minis = st.minis.filter(m => m != null)); }
+    s.exercises = s.exercises.filter(ex => ex.sets.length);
+    s.endedAt = Date.now(); s.status = 'finished'; state.dialog = null;
+    state.lastFinished = { workoutId: s.workoutId, date:'today' };
+    render();
+  },
+  deleteSession: () => { state.session = null; state.dialog = null; toast('Session deleted.'); render(); },
+  done: () => { state.session = null; render(); },
+  saveAsWorkout: () => { toast('Stub: name it, and the Session becomes a new Workout (decided in the Domain model ticket).'); renderOverlay(); },
+  addExercise: () => { if (state.variant === 'B') bSaveDraft(); state.sheet = 'addExercise'; render(); },
+  closeSheet: () => { state.sheet = null; render(); },
+  pickExercise: el => {
+    const ex = { uid:uid(), ex:el.dataset.k, pe:null, planned:0, sets:[] }; addSet(ex);
+    state.session.exercises.push(ex); state.sheet = null;
+    if (state.variant === 'B') Object.assign(state.ui.B, { exUid:ex.uid, setUid:ex.sets[0].uid, draft:null });
+    if (state.variant === 'C') cOpenSet(ex.sets[0].uid);
+    render();
+  },
+  addSet: el => {
+    const ex = findEx(el.dataset.ex), st = addSet(ex);
+    if (state.variant === 'B') bGo(ex.uid, st.uid);
+    render();
+    if (state.variant === 'A') { const i = $(`[data-key="${st.uid}-reps"]`); if (i) i.focus(); }
+  },
+  // A
+  useSugA: el => { const { ex, st, i } = findSet(el.dataset.set), sug = backoffSuggestion(ex, i); if (sug && sug.load != null) applyToSet(st, { load:sug.load }); render(); },
+  addMiniA: el => { const { st } = findSet(el.dataset.set); st.minis.push(null); render(); const i = $(`[data-key="${st.uid}-m${st.minis.length - 1}"]`); if (i) i.focus(); },
+  // B
+  bGoEx: el => { bGo(el.dataset.ex, null); render(); },
+  bGoSet: el => { const { ex } = findSet(el.dataset.set); bGo(ex.uid, el.dataset.set); render(); },
+  bPrev: () => { const n = bNeighbour(-1); if (n) bGo(n.e.uid, n.st.uid); render(); },
+  bNext: () => { const n = bNeighbour(1); if (n) bGo(n.e.uid, n.st.uid); render(); },
+  bType: el => { const { st } = findSet(state.ui.B.setUid); applyToSet(st, { type:el.dataset.t }); const d = state.ui.B.draft; if (st.type !== 'myo') d.minis = []; if (st.type !== 'failure') d.partials = null; render(); },
+  bStep: el => {
+    const d = state.ui.B.draft, f = el.dataset.f, dir = +el.dataset.d, { ex, st, i } = findSet(d.uid);
+    const E = EXERCISES[ex.ex], last = lastSetFor(ex, i), sug = backoffSuggestion(ex, i);
+    if (f === 'load') {
+      const step = E.step || 1;
+      if (d.load == null) d.load = (sug && sug.load != null ? sug.load : last && last.load != null ? last.load : 20);
+      else d.load = Math.max(0, +(d.load + dir * step).toFixed(2));
+      d.prefilled = false;
+    } else if (d[f] == null) d[f] = f === 'reps' ? (last ? last.reps : st.target && st.target.reps ? st.target.reps[0] : 0) : 0;
+    else d[f] = Math.max(0, d[f] + dir);
+    d.dirty = true; render();
+  },
+  bRpe: el => { const d = state.ui.B.draft, v = +el.dataset.v; d.rpe = d.rpe === v ? null : v; d.dirty = true; render(); },
+  bAddMini: el => { const d = state.ui.B.draft; d.minis.push(+el.dataset.v); d.dirty = true; render(); },
+  bRmMini: el => { const d = state.ui.B.draft; d.minis.splice(+el.dataset.k, 1); d.dirty = true; render(); },
+  bLog: () => {
+    const d = state.ui.B.draft;
+    if (d.reps == null) { toast('Enter reps first (0 is fine for a miss).'); renderOverlay(); return; }
+    d.dirty = true; bSaveDraft();
+    const n = bNeighbour(1);
+    if (n) Object.assign(state.ui.B, { exUid:n.e.uid, setUid:n.st.uid, draft:null });
+    else toast('That was the last box. Add a set or exercise, or Finish.');
+    render();
+  },
+  // C
+  cOpen: el => { cCommit(); cOpenSet(el.dataset.set); render(); },
+  cClose: () => { state.ui.C.open = null; render(); },
+  cAddSet: el => { cCommit(); const st = addSet(findEx(el.dataset.ex)); cOpenSet(st.uid); render(); },
+  cField: el => { const o = state.ui.C.open; if (o.field === 'mini' && o.buf !== '') { o.draft.minis.push(parseInt(o.buf)); } o.field = el.dataset.f; o.buf = ''; render(); },
+  cSameAsLast: () => { const o = state.ui.C.open, { ex, i } = findSet(o.setUid), l = lastSetFor(ex, i);
+    Object.assign(o.draft, { load:l.load ?? null, reps:l.reps, rpe:l.rpe ?? null, partials:l.partials ?? null, minis:[...(l.minis || [])], dirty:true }); o.buf = ''; render(); },
+  cUseSug: () => { const o = state.ui.C.open, { ex, i } = findSet(o.setUid), sug = backoffSuggestion(ex, i); o.draft.load = sug.load; o.draft.dirty = true; o.buf = ''; o.field = 'reps'; render(); },
+  cRpe: el => { const o = state.ui.C.open, d = o.draft, v = +el.dataset.v; d.rpe = d.rpe === v ? null : v; d.dirty = true;
+    const { st } = findSet(o.setUid), fs = cFields(st); if (fs.indexOf('rpe') < fs.length - 1) o.field = fs[fs.indexOf('rpe') + 1]; render(); },
+  cKey: el => {
+    const o = state.ui.C.open, d = o.draft, k = el.dataset.k, f = o.field, { ex, st, i } = findSet(o.setUid);
+    if (f === 'mini') {
+      if (/\d/.test(k)) o.buf = (o.buf + k).slice(0, 2);
+      else if (k === 'del') { if (o.buf) o.buf = o.buf.slice(0, -1); else d.minis.pop(); }
+      else if (k === 'next') { if (o.buf !== '') { d.minis.push(parseInt(o.buf)); o.buf = ''; } }
+      else if (k === 'plus' && d.minis.length) d.minis.push(d.minis[d.minis.length - 1]);
+    } else if (/[\d.]/.test(k)) {
+      if (k === '.' && (f !== 'load' || o.buf.includes('.'))) return;
+      o.buf += k; d[f] = o.buf === '.' ? null : parseFloat(o.buf);
+    } else if (k === 'del') { o.buf = o.buf.slice(0, -1); d[f] = o.buf ? parseFloat(o.buf) : null; }
+    else if (k === 'plus' || k === 'minus') {
+      const step = f === 'load' ? (EXERCISES[ex.ex].step || 0.5) : 1, g = cGhost(ex, i, f);
+      const base = d[f] ?? g ?? (f === 'load' ? 20 : 0);
+      d[f] = d[f] == null && g != null ? g : Math.max(0, +(base + (k === 'plus' ? step : -step)).toFixed(2)); o.buf = '';
+    } else if (k === 'next') {
+      const fs = cFields(st), j = fs.indexOf(f); o.buf = '';
+      if (j < fs.length - 1) { o.field = fs[j + 1]; render(); return; }
+      return ACT.cSaveNext();
+    }
+    d.dirty = true; render();
+  },
+  cSave: () => { cCommit(); state.ui.C.open = null; render(); },
+  cSaveNext: () => { cCommit(); const n = cNextSetUid(); if (n) cOpenSet(n); else { state.ui.C.open = null; toast('That was the last box.'); } render(); },
+};
+const CHG = {
+  setType: el => { const { st } = findSet(el.dataset.set); applyToSet(st, { type:el.value }); render(); },
+  field: el => {
+    const { st } = findSet(el.dataset.set), f = el.dataset.field;
+    let v = num(el.value); if (v != null && isNaN(v)) v = null;
+    if (f === 'reps' && v != null) v = Math.round(v);
+    applyToSet(st, { [f]: v }); afterInput();
+  },
+  mini: el => { const { st } = findSet(el.dataset.set); st.minis[+el.dataset.k] = num(el.value); afterInput(); },
+  bDraft: el => { const d = state.ui.B.draft; d[el.dataset.f] = num(el.value); d.dirty = true; if (el.dataset.f === 'load') d.prefilled = false; },
+  cType: el => { const o = state.ui.C.open, { st } = findSet(o.setUid); applyToSet(st, { type:el.value });
+    if (st.type !== 'myo') o.draft.minis = []; if (st.type !== 'failure') o.draft.partials = null; o.field = 'load'; o.buf = ''; render(); },
+};
+document.addEventListener('click', e => {
+  const el = e.target.closest('[data-action]'); if (!el || el.disabled) return;
+  const fn = ACT[el.dataset.action]; if (!fn) return console.warn('no action', el.dataset.action);
+  e.preventDefault(); fn(el, e);
+});
+document.addEventListener('change', e => { const el = e.target.closest('[data-change]'); if (el) CHG[el.dataset.change](el, e); });
+document.addEventListener('keydown', e => {
+  if (e.target.matches('input, textarea, select, [contenteditable]')) return;
+  if (e.key === 'ArrowLeft') ACT.prevV(); if (e.key === 'ArrowRight') ACT.nextV();
+});
+setInterval(() => { const s = state.session; if (s) document.querySelectorAll('[data-elapsed]').forEach(el => el.textContent = elapsed(s)); }, 10000);
+
+// ============================================================ seeded scenarios
+const SEEDS = {
+  fresh() { state.session = null; },
+  created() { createSession('pl2'); },
+  mid() {
+    createSession('pl2'); const s = state.session, t = Date.now();
+    s.status = 'in_progress'; s.startedAt = t - 38 * 60000;
+    Object.assign(s.exercises[0].sets[0], { load:150, reps:5, rpe:8, loggedAt:t - 30 * 60000 });
+    Object.assign(s.exercises[0].sets[1], { load:137.5, reps:6, rpe:8, loggedAt:t - 26 * 60000 });
+    Object.assign(s.exercises[1].sets[0], { load:100, reps:6, rpe:8, loggedAt:t - 12 * 60000 });
+  },
+  adhoc() { createSession(null); },
+};
+function seed(name) {
+  uidN = 0; Object.assign(state, { session:null, dialog:null, sheet:null, startPromptDismissed:false, ui:{ B:{}, C:{ open:null } },
+    lastFinished:{ workoutId:'pl1', date:'Thu 28 Nov' }, seed:name });
+  (SEEDS[name] || SEEDS.fresh)();
+  render();
+}
+const q = new URLSearchParams(location.search);
+state.variant = KEYS.includes(q.get('variant')) ? q.get('variant') : 'A';
+seed(q.get('seed') || 'fresh');
+</script>
+</body>
+</html>
