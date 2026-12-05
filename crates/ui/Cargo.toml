@@ -1,0 +1,18 @@
+[package]
+name = "ui"
+description = "Chalkbook's presentational components and the only home of styling."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[dependencies]
+domain.workspace = true
+topcoat = { workspace = true, features = ["view", "asset", "tailwind", "ui"] }
+
+[build-dependencies]
+topcoat = { workspace = true, features = ["tailwind"] }
+
+[lints]
+workspace = true

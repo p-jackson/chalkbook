@@ -1,0 +1,31 @@
+//! The `<html>` shell every page renders inside.
+
+use topcoat::{
+    Result,
+    context::Cx,
+    tailwind,
+    view::{Child, View, component, view},
+};
+
+/// The name shown in the page title.
+const APP_NAME: &str = "Chalkbook";
+
+/// The document around a page: `<head>` with the viewport, title and stylesheet,
+/// and a `<body>` holding `child`.
+#[component]
+pub async fn document(cx: &Cx, #[default] child: Child<'_>) -> Result<impl View> {
+    Ok(view! {
+        <!DOCTYPE html>
+        <html lang="en">
+            <head>
+                <meta charset="utf-8">
+                <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+                <title>(APP_NAME)</title>
+                <link rel="stylesheet" href=(tailwind::stylesheet!())>
+            </head>
+            <body class="min-h-dvh antialiased">
+                (child)
+            </body>
+        </html>
+    })
+}

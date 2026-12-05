@@ -1,0 +1,23 @@
+# chalkbook
+
+## Verification
+
+`cargo xtask check` is the single gate: "done" means it passed. Its 8 steps run in order and none can be skipped. Use `cargo xtask lint` / `test` / `e2e [--project functional|visual] [--update-snapshots]` only while iterating.
+
+Never edit a migration that exists on `main`; add a new one. Dev and test databases are disposable: if sqlx reports a missing migration locally, delete the DB.
+
+## Pull requests
+
+- Open PRs with the `open-pr` skill. Until it exists, follow this policy by hand.
+- Base a PR on `main` when every blocker of its issue is merged.
+- Stack it with `gh stack` (the `gh-stack` skill) on a blocker's open PR, or to split a big slice into layers along crate boundaries. Each layer passes `cargo xtask check`.
+
+## Agent skills
+
+### Issue tracker
+
+Issues are tracked in GitHub Issues on p-jackson/chalkbook, using the `gh` CLI. See `docs/agents/issue-tracker.md`.
+
+### Domain docs
+
+Single-context: one `GLOSSARY.md` and `docs/adr/` at the repo root. See `docs/agents/domain.md`.

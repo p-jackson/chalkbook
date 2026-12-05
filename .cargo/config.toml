@@ -1,0 +1,8 @@
+[alias]
+xtask = "run --quiet --package xtask --"
+
+[env]
+# Compile-time checked queries read the committed `.sqlx/` metadata, so builds,
+# clippy and rust-analyzer never need a database. `cargo xtask check` sets this
+# to false (and points DATABASE_URL at a scratch DB) for its `sqlx prepare --check` step.
+SQLX_OFFLINE = "true"

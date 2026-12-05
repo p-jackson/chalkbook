@@ -1,0 +1,38 @@
+[package]
+name = "web"
+description = "Chalkbook's pages, routes, shards, procedures, auth and CLI."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "chalkbook"
+path = "src/main.rs"
+
+[features]
+default = []
+# Test and agent tooling, never in the production build: fixtures, the
+# `fixtures` subcommand, `/_playground` and `--frozen-clock`.
+test-support = ["dep:fixtures"]
+
+[dependencies]
+anyhow.workspace = true
+clap.workspace = true
+db.workspace = true
+domain.workspace = true
+fixtures = { workspace = true, optional = true }
+tokio.workspace = true
+topcoat = { workspace = true, features = ["router", "view", "asset", "serve", "discover", "compression"] }
+tracing.workspace = true
+tracing-subscriber.workspace = true
+ui.workspace = true
+
+[dev-dependencies]
+scraper.workspace = true
+tempfile.workspace = true
+topcoat-asset = { workspace = true, features = ["bundler"] }
+
+[lints]
+workspace = true

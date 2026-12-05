@@ -1,0 +1,13 @@
+allow-unwrap-in-tests = true
+allow-expect-in-tests = true
+allow-panic-in-tests = true
+allow-indexing-slicing-in-tests = true
+allow-print-in-tests = true
+allow-dbg-in-tests = true
+
+disallowed-methods = [
+    { path = "std::time::SystemTime::now", reason = "read the time from the injected `domain::clock::Clock` so tests can freeze it" },
+    { path = "sqlx::query", reason = "use `sqlx::query!` so the SQL is checked at compile time" },
+    { path = "sqlx::query_as", reason = "use `sqlx::query_as!` so the SQL is checked at compile time" },
+    { path = "sqlx::query_scalar", reason = "use `sqlx::query_scalar!` so the SQL is checked at compile time" },
+]
