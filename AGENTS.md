@@ -12,6 +12,7 @@ Never edit a migration that exists on `main`; add a new one. Dev and test databa
 
 ## Pull requests
 
+- When picking up an issue, first assign it to the `gh` user: `gh issue edit <n> --add-assignee @me`. PRs are assigned to them too.
 - Open PRs with the `open-pr` skill (`.claude/skills/open-pr`), and use it again to refresh a PR's Screenshots after UI changes.
 - Base a PR on `main` when every blocker of its issue is merged.
 - Stack it with `gh stack` (the `gh-stack` skill) on a blocker's open PR, or to split a big slice into layers along crate boundaries. Each layer passes `cargo xtask check`.

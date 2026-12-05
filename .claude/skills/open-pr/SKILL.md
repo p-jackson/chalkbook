@@ -54,7 +54,7 @@ Read `.github/pull_request_template.md` and write the body to `target/pr-shots/b
 - **What** and **Why**: at most 2 sentences each, ideally 1.
 - **Screenshots**: the `pr-shots` markdown if any baseline changed, and/or an `### Ad hoc (not baselines)` part with each image (`![what](./adhoc-1-what.png)`), its fixture and its steps. If nothing visible changed, the single line `No UI change`. Never leave it empty.
 - **Details**, inside `<details><summary>Details</summary>`: terse bullets covering the approach and alternatives rejected, decisions the issue didn't cover, new migrations, routes and components, ADR and map links, and follow-ups.
-- **Testing**: a task list. `- [x] 🤖 …` for each case from step 4, and `- [ ] …` for anything left for a human. When the UI changed, at least one case is 🤖. Automated checks never go here.
+- **Testing**: a task list. `- [x] 🤖 …` for each case from step 4, and `- [ ] …` for anything left for a human. When a human reports doing a case, tick it as `- [x] 🫀 …` with what they found; never tick a human case with 🤖. When the UI changed, at least one case is 🤖. Automated checks never go here.
 
 Images are referenced as `./<file>`. `gh` resolves them relative to the body file's directory and swaps in the uploaded assets.
 
@@ -62,14 +62,18 @@ Images are referenced as `./<file>`. `gh` resolves them relative to the body fil
 
 Push the branch, then:
 
-- **Base `main`:** `gh pr create --base main --title "<title>" --body-file target/pr-shots/body.md <--attach arguments>`.
-- **Stacked:** `gh stack submit --auto` creates the PRs with their bases set. Then set this layer's title and body: `gh pr edit <number> --title "<title>" --body-file target/pr-shots/body.md <--attach arguments>`.
+- **Base `main`:** `gh pr create --base main --assignee @me --title "<title>" --body-file target/pr-shots/body.md <--attach arguments>`.
+- **Stacked:** `gh stack submit --auto` creates the PRs with their bases set. Then set this layer's title, body and assignee: `gh pr edit <number> --add-assignee @me --title "<title>" --body-file target/pr-shots/body.md <--attach arguments>`.
+
+`@me` is whoever `gh` is logged in as: the human the work is for. If the issue isn't assigned to them yet, assign it too: `gh issue edit <n> --add-assignee @me`.
 
 The `--attach` arguments are the ones `pr-shots` printed, plus one `--attach target/pr-shots/adhoc-….png` per ad hoc image. The title is a short imperative summary, not the issue's title copied.
 
 ## 7. Read back
 
-Read the body back with `gh pr view <number> --json body --jq .body` and check:
+Read the PR back with `gh pr view <number> --json body,assignees` and check:
+
+- it is assigned to the `gh` user (`gh api user --jq .login`);
 
 - no `](./` is left: every attachment became an uploaded image;
 - Screenshots has at least one image or says `No UI change`;

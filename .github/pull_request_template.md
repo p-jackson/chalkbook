@@ -42,6 +42,7 @@ What was done as a user to smoke-test the change, as a task list. Name the
 fixture for each case so it can be repeated. `cargo xtask check` passing is a
 given, so automated checks don't go here.
 - [x] 🤖 a case an agent actually did
-- [ ] a case left for a human to do and tick
+- [ ] a case left for a human to do
+- [x] 🫀 a case a human did (ticked with 🫀 in place of 🤖)
 Aim for most cases to be 🤖.
 -->
