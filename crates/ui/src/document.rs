@@ -11,8 +11,9 @@ use topcoat::{
 /// The name shown in the page title.
 const APP_NAME: &str = "Chalkbook";
 
-/// The document around a page: `<head>` with the viewport, title, font and stylesheet,
-/// and a `<body>` holding `child`.
+/// The document around a page: `<head>` with the viewport, title, font,
+/// stylesheet and Topcoat's runtime script (ADR 0004), and a `<body>` holding
+/// `child`.
 #[component]
 pub async fn document(cx: &Cx, #[default] child: Child<'_>) -> Result<impl View> {
     Ok(view! {
@@ -24,6 +25,7 @@ pub async fn document(cx: &Cx, #[default] child: Child<'_>) -> Result<impl View>
                 <title>(APP_NAME)</title>
                 link(font: crate::font::GEIST)
                 <link rel="stylesheet" href=(tailwind::stylesheet!())>
+                topcoat::runtime::script()
             </head>
             <body class="min-h-dvh antialiased">
                 (child)

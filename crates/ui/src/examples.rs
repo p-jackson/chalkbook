@@ -13,7 +13,8 @@ use topcoat::{
 
 /// One named example of a component.
 pub struct Example {
-    /// The component's name, as it is called in `view!`.
+    /// The component's name, as it is called in `view!` but kebab-cased
+    /// (`text_field` is `text-field`).
     pub component: &'static str,
     /// What this example shows, unique within its component. Kebab case, since
     /// it becomes part of a URL and a baseline's file name.
@@ -32,6 +33,9 @@ impl Example {
 /// Every example, grouped by component.
 pub fn all() -> impl Iterator<Item = &'static Example> {
     crate::layout::examples()
+        .chain(crate::components::examples())
+        .chain(crate::text::EXAMPLES)
+        .chain(crate::blocks::examples())
 }
 
 /// Finds an example by its component and name.

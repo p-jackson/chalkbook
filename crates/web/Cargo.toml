@@ -24,7 +24,7 @@ db.workspace = true
 domain.workspace = true
 fixtures = { workspace = true, optional = true }
 tokio.workspace = true
-topcoat = { workspace = true, features = ["router", "view", "asset", "font", "serve", "discover", "compression"] }
+topcoat = { workspace = true, features = ["router", "view", "asset", "font", "serve", "discover", "compression", "runtime"] }
 tracing.workspace = true
 tracing-subscriber.workspace = true
 ui.workspace = true

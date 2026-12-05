@@ -9,7 +9,7 @@ license.workspace = true
 
 [dependencies]
 domain.workspace = true
-topcoat = { workspace = true, features = ["view", "asset", "font", "tailwind", "ui"] }
+topcoat = { workspace = true, features = ["view", "asset", "font", "tailwind", "ui", "runtime"] }
 
 [build-dependencies]
 topcoat = { workspace = true, features = ["tailwind"] }
