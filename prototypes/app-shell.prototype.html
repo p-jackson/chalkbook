@@ -1,0 +1,592 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>PROTOTYPE · App shell and navigation</title>
+<!--
+  PROTOTYPE: throwaway. Lives on the prototype/app-shell branch only, never main.
+  Question (issue #21 "Prototype: app shell and navigation"): what are the top-level destinations,
+  and how do you move between them on an iPhone? Three structurally different shells over the same
+  pages, switchable via ?variant=A|B|C and the pink bar (or ← →). ?seed= picks the starting data:
+    none     no unfinished Session; last finished was Day 1, so the next Workout is Day 2
+    created  a Day 2 Session exists but hasn't started
+    live     a Day 2 Session is in progress (started 17:48, "now" is 18:30)
+    adhoc    no unfinished Session; last finished was ad hoc, so there's no next Workout
+  A  Tab bar: Today · Sessions · Workouts · Progress, always visible (even while logging).
+     Account behind an avatar. Exercises live inside Progress. Unfinished Session = mini-bar above tabs.
+  B  Home screen: a hub page with a big Start/Continue card and entry rows. No persistent nav;
+     every page has "‹ Home". Logging is full-screen focus. Unfinished Session = banner on every page.
+  C  Session-first + menu: "/" is always today's Session (or the start screen). Everything else is
+     behind ☰. Unfinished Session = a "● 0:42" pill in the header.
+  Page bodies are shared (and simplified from the #11 and #17 prototypes); only the shell differs.
+  Every screen is a real URL (shown in the fake address bar); "‹ Parent" links are up-links, the
+  address-bar ‹ is the browser's back. Everything is in memory: reload resets it.
+-->
+<style>
+  :root { --bg:#f2f2f7; --card:#fff; --ink:#111; --dim:#6b6b70; --line:#d8d8dd; --blue:#0a66d8; --red:#d92d20; --extra:#7a4fd6; --ok:#1f8a4c; --live:#e8590c; }
+  * { box-sizing:border-box; }
+  body { margin:0; font:15px/1.35 -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif; color:var(--ink); background:#c9ccd3; }
+  a { color:inherit; text-decoration:none; }
+  #stage { display:flex; gap:24px; justify-content:center; align-items:flex-start; padding:24px 24px 96px; }
+  #phone { position:relative; width:390px; height:844px; border:10px solid #111; border-radius:48px; overflow:hidden; background:var(--bg); flex:none; }
+  #urlbar { position:absolute; left:0; right:0; top:0; height:44px; padding:14px 12px 4px; display:flex; align-items:center; gap:6px; background:#e4e4ea; font-size:12px; color:#555; z-index:9; }
+  #urlbar .u { flex:1; background:#fff; border-radius:8px; padding:4px 8px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; font-family:ui-monospace, Menlo, monospace; }
+  #urlbar button { font-size:18px; padding:0 6px; color:#555; }
+  #urlbar button:disabled { color:#bbb; }
+  #screen { position:absolute; left:0; right:0; top:44px; bottom:0; overflow-y:auto; padding-bottom:150px; }
+  #state { width:430px; max-height:844px; overflow:auto; background:#111; color:#cfe3ff; font:11px/1.45 ui-monospace, Menlo, monospace; padding:12px; border-radius:12px; margin:0; white-space:pre-wrap; }
+  @media (max-width:700px) {
+    #stage { padding:0; display:block; }
+    #phone { width:100vw; height:100dvh; border:0; border-radius:0; }
+    #state { position:fixed; inset:0 0 60px 0; width:auto; max-height:none; border-radius:0; z-index:30; display:none; }
+    #state.on { display:block; }
+  }
+  button { font:inherit; color:var(--blue); background:none; border:0; padding:6px 4px; cursor:pointer; }
+  button:disabled { color:#aaa; }
+  /* headers */
+  header.top { position:sticky; top:0; z-index:5; background:rgba(242,242,247,.94); backdrop-filter:blur(8px); display:grid; grid-template-columns:1fr auto 1fr; align-items:center; padding:10px 12px; border-bottom:1px solid var(--line); min-height:48px; }
+  header.top h1 { font-size:16px; margin:0; text-align:center; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; max-width:190px; }
+  header.top .l { justify-self:start; display:flex; } header.top .r { justify-self:end; display:flex; align-items:center; gap:6px; }
+  header.top .up { color:var(--blue); font-size:16px; white-space:nowrap; max-width:110px; overflow:hidden; text-overflow:ellipsis; }
+  header.big { padding:14px 16px 6px; display:flex; align-items:flex-end; justify-content:space-between; }
+  header.big h1 { font-size:30px; margin:0; font-weight:700; }
+  header.big .sub { color:var(--dim); font-size:13px; }
+  .avatar { width:32px; height:32px; border-radius:50%; background:#d5dcea; color:#2a4a85; display:inline-flex; align-items:center; justify-content:center; font-weight:700; font-size:14px; }
+  .burger { font-size:22px; color:var(--ink); padding:0 4px; }
+  .pill-live { background:var(--live); color:#fff; border-radius:999px; padding:3px 9px; font-size:12px; font-weight:650; white-space:nowrap; }
+  .pill-live.idle { background:#8a8a90; }
+  /* lists */
+  .group-label { margin:20px 16px 6px; font-size:12px; text-transform:uppercase; letter-spacing:.04em; color:var(--dim); }
+  .list { background:var(--card); margin:0 16px; border-radius:12px; overflow:hidden; }
+  .row { display:flex; align-items:center; gap:10px; padding:11px 14px; border-top:1px solid var(--line); min-height:46px; cursor:pointer; }
+  .row:first-child { border-top:0; }
+  .row .main { flex:1; min-width:0; }
+  .row .sub { color:var(--dim); font-size:13px; margin-top:2px; }
+  .row .chev::after { content:"›"; color:#b0b0b6; font-size:22px; }
+  .row .val { color:var(--dim); font-size:14px; white-space:nowrap; }
+  .row.add, .row.link { color:var(--blue); }
+  .row.danger { color:var(--red); }
+  .row .ico { width:30px; height:30px; border-radius:8px; display:inline-flex; align-items:center; justify-content:center; color:#fff; font-size:16px; flex:none; }
+  .dim { color:var(--dim); } .small { font-size:13px; }
+  .muted { color:var(--dim); font-size:13px; margin:8px 16px; }
+  .btn { display:block; text-align:center; background:var(--blue); color:#fff; border-radius:12px; padding:13px; font-weight:650; margin:12px 16px; cursor:pointer; }
+  .btn.sec { background:var(--card); color:var(--blue); }
+  .btn.live { background:var(--live); }
+  .btn.disabled { background:#c9c9cf; pointer-events:none; }
+  .card { background:var(--card); margin:12px 16px 0; border-radius:14px; padding:14px; }
+  .card h2 { margin:0 0 2px; font-size:20px; }
+  .card .k { font-size:12px; text-transform:uppercase; letter-spacing:.04em; color:var(--dim); font-weight:600; }
+  .card .plan { margin:10px 0 0; font-size:13px; }
+  .card .plan div { display:flex; justify-content:space-between; gap:8px; padding:3px 0; border-top:1px solid #eee; }
+  .card .plan div:first-child { border-top:0; }
+  .card .plan span:last-child { color:var(--dim); text-align:right; }
+  .card .btn { margin:12px 0 0; }
+  .card.hero-live { background:linear-gradient(135deg, #fff1e6, #fff); border:1px solid #ffd2b3; }
+  .note { margin:12px 16px 0; padding:10px 12px; border-radius:10px; background:#fff6dd; color:#6b4e00; font-size:13px; }
+  /* session screen (simplified from #11 variant C) */
+  .s-head { margin:12px 16px 0; display:flex; justify-content:space-between; align-items:center; }
+  .s-head .meta { color:var(--dim); font-size:13px; }
+  .s-ex { background:var(--card); margin:12px 16px 0; border-radius:12px; padding:10px 12px 12px; }
+  .s-ex .name { font-weight:650; color:var(--blue); }
+  .s-ex .last { color:var(--dim); font-size:12px; margin:2px 0 8px; }
+  .boxes { display:grid; grid-template-columns:repeat(4, 1fr); gap:6px; }
+  .box { border:1.5px solid var(--line); border-radius:9px; padding:6px 5px; min-height:52px; font-size:12px; cursor:pointer; background:#fafafa; }
+  .box .t { font-size:10px; font-weight:700; color:var(--dim); text-transform:uppercase; }
+  .box .v { font-weight:650; font-size:13px; margin-top:2px; }
+  .box.done { background:#eef6f0; border-color:#9fd1b0; }
+  .box.extra { border-style:dashed; }
+  .box.add { display:flex; align-items:center; justify-content:center; color:var(--blue); font-size:22px; border-style:dashed; }
+  /* charts */
+  .chart { background:var(--card); margin:0 16px; border-radius:12px; padding:10px 12px; }
+  .chart .ttl { font-size:13px; font-weight:600; } .chart .ttl span { color:var(--dim); font-weight:400; }
+  .chart svg { display:block; width:100%; height:auto; margin-top:6px; }
+  /* A: tab bar + mini-bar */
+  nav.tabs { position:absolute; left:0; right:0; bottom:0; height:80px; display:flex; background:rgba(250,250,252,.97); border-top:1px solid var(--line); z-index:6; }
+  nav.tabs a { flex:1; text-align:center; color:var(--dim); font-size:11px; padding-top:8px; position:relative; cursor:pointer; }
+  nav.tabs a .i { display:block; font-size:21px; line-height:26px; }
+  nav.tabs a.on { color:var(--blue); font-weight:600; }
+  nav.tabs a .dot { position:absolute; top:6px; left:calc(50% + 8px); width:9px; height:9px; border-radius:50%; background:var(--live); }
+  .minibar { position:absolute; left:8px; right:8px; bottom:88px; z-index:6; background:#222; color:#fff; border-radius:12px; padding:9px 12px; display:flex; align-items:center; gap:10px; box-shadow:0 6px 18px rgba(0,0,0,.25); cursor:pointer; }
+  .minibar .d { width:9px; height:9px; border-radius:50%; background:var(--live); flex:none; }
+  .minibar .d.idle { background:#aaa; }
+  .minibar .m { flex:1; min-width:0; font-size:13px; } .minibar .m b { font-weight:650; }
+  .minibar .go { color:#ffb37a; font-weight:650; font-size:14px; }
+  /* B: banner */
+  .banner { position:sticky; top:48px; z-index:4; display:flex; align-items:center; gap:8px; background:var(--live); color:#fff; padding:8px 14px; font-size:13px; cursor:pointer; }
+  .banner.idle { background:#6b6b70; }
+  .banner b { font-weight:650; } .banner .go { margin-left:auto; font-weight:650; }
+  .hub-date { color:var(--dim); font-size:14px; margin:0 16px; }
+  /* C: menu sheet */
+  .sheet-bg { position:absolute; inset:0; background:rgba(0,0,0,.35); z-index:20; display:flex; align-items:flex-end; }
+  .sheet { background:var(--bg); width:100%; max-height:90%; overflow:auto; border-radius:16px 16px 0 0; padding:8px 0 30px; }
+  .sheet h2 { font-size:15px; margin:10px 16px; color:var(--dim); font-weight:600; }
+  .row.cur { font-weight:650; }
+  #toast { position:absolute; left:50%; bottom:100px; transform:translateX(-50%); background:#222; color:#fff; padding:8px 14px; border-radius:18px; font-size:13px; z-index:25; opacity:0; transition:opacity .2s; pointer-events:none; max-width:340px; text-align:center; }
+  #toast.on { opacity:.94; }
+  /* Variant switcher: deliberately not part of the design */
+  #switcher { position:fixed; left:50%; bottom:14px; transform:translateX(-50%); z-index:40; display:flex; align-items:center; gap:6px; background:#ff2d87; color:#fff; border-radius:999px; padding:6px 10px; box-shadow:0 6px 20px rgba(0,0,0,.35); font:600 13px system-ui, sans-serif; white-space:nowrap; }
+  #switcher button { color:#fff; font-size:18px; padding:2px 8px; }
+  #switcher .lbl { min-width:170px; text-align:center; }
+  #switcher select { font:600 12px system-ui, sans-serif; background:rgba(255,255,255,.2); color:#fff; border:0; border-radius:6px; padding:3px 4px; }
+  #switcher .st { font-size:12px; border-left:1px solid rgba(255,255,255,.5); padding-left:10px; }
+</style>
+</head>
+<body>
+<div id="stage">
+  <div id="phone"><div id="urlbar"></div><div id="screen"></div><div id="chrome"></div><div id="sheet-root"></div><div id="toast"></div></div>
+  <pre id="state"></pre>
+</div>
+<div id="switcher">
+  <button data-sw="-1" title="Previous variant (←)">‹</button>
+  <span class="lbl" id="sw-label"></span>
+  <button data-sw="1" title="Next variant (→)">›</button>
+  <select id="seed" title="Starting data">
+    <option value="none">no Session</option><option value="created">not started</option>
+    <option value="live">in progress</option><option value="adhoc">last was ad hoc</option>
+  </select>
+  <button class="st" data-sw="state" title="Show/hide state">state</button>
+</div>
+<script>
+// ---------- variants ----------
+const VARIANTS = { A: 'Tab bar', B: 'Home screen', C: 'Session-first + menu' };
+const DESCR = {
+  A: 'Tabs: Today · Sessions · Workouts · Progress, visible everywhere incl. logging.\nAccount behind the avatar on each tab root. Exercises live inside Progress\n(no separate list). Unfinished Session: mini-bar above the tabs + dot on Today.\n"/" = the unfinished Session (redirect) or the start screen.',
+  B: 'A hub page at "/" with a big Start/Continue card and rows for Sessions,\nWorkouts, Progress, Exercises, Account. No persistent nav: every page has\n"‹ Home" (or its parent). Logging is full-screen. Unfinished Session: banner\nunder the header on every page except Home and the Session itself.',
+  C: '"/" is always today: the unfinished Session (redirect) or the start screen.\nEverything else is behind ☰ (Sessions, Workouts, Progress, Exercises,\nAccount). Unfinished Session: a "● 0:42" pill in every header.',
+};
+const KEYS = Object.keys(VARIANTS);
+const qs0 = new URLSearchParams(location.search);
+let variant = (qs0.get('variant') || 'A').toUpperCase(); if (!VARIANTS[variant]) variant = 'A';
+let seedName = qs0.get('seed') || 'none'; if (!['none','created','live','adhoc'].includes(seedName)) seedName = 'none';
+
+// ---------- data ----------
+const NOW = '18:30';
+const DAYS = ['Sun','Mon','Tue','Wed','Thu','Fri','Sat'], MONTHS = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+const D = s => new Date(s + 'T00:00:00Z');
+const iso = d => d.toISOString().slice(0, 10);
+const fmtDate = s => { const d = D(s); return `${DAYS[d.getUTCDay()]} ${d.getUTCDate()} ${MONTHS[d.getUTCMonth()]}`; };
+const TODAY = '2026-12-05';
+const mins = t => { const [h, m] = t.split(':').map(Number); return h * 60 + m; };
+const dur = m => `${Math.floor(m / 60)}:${String(m % 60).padStart(2, '0')}`;
+const fmtKg = x => String(Math.round(x * 100) / 100);
+const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;' }[c]));
+
+const EX = {
+  sq:{name:'Squat', step:2.5}, psq:{name:'Paused Squat', step:2.5}, bp:{name:'Bench Press', step:2.5}, dl:{name:'Deadlift', step:2.5},
+  ohp:{name:'Overhead Press', step:1.25}, row:{name:'Barbell Row', step:2.5}, rdl:{name:'Romanian Deadlift', step:2.5}, lat:{name:'Lat Pulldown', step:5},
+  curl:{name:'Dumbbell Curl', step:1}, lr:{name:'Lateral Raise', step:1}, legp:{name:'Leg Press', step:5}, dip:{name:'Dips', step:null},
+  pull:{name:'Pull-up', step:null}, hip:{name:'Hip Thrust', step:5},
+};
+const S_ = (lo, hi, rpe) => ({ t:'S', lo, hi, rpe });
+const B_ = (lo, hi, rpe, pct) => ({ t:'B', lo, hi, rpe, pct });
+const M_ = (lo, hi, rpe, count, mini) => ({ t:'M', lo, hi, rpe, count, mini });
+const F_ = (lo, hi) => ({ t:'F', lo, hi });
+const rep = (n, s) => Array.from({ length:n }, () => ({ ...s }));
+const WORKOUTS_0 = [
+  { id:'w1', name:'Day 1 · Squat', next:'w2', archived:false, pe:[
+    { ex:'sq', sets:[S_(1,3,8), ...rep(3, B_(4,6,8,80))] }, { ex:'bp', sets:rep(3, S_(6,8,8)) },
+    { ex:'row', sets:rep(3, S_(8,10,8)) }, { ex:'lr', sets:[M_(12,15,8.5,4,4)] } ] },
+  { id:'w2', name:'Day 2 · Bench', next:'w3', archived:false, pe:[
+    { ex:'bp', sets:[S_(1,3,8), ...rep(3, B_(4,6,8,81))] }, { ex:'psq', sets:rep(3, S_(4,6,7.5)) },
+    { ex:'lat', sets:rep(3, S_(8,12,8)) }, { ex:'curl', sets:rep(2, F_(10,15)) } ] },
+  { id:'w3', name:'Day 3 · Deadlift', next:'w1', archived:false, pe:[
+    { ex:'dl', sets:[S_(1,3,8), ...rep(2, B_(3,5,8,82))] }, { ex:'ohp', sets:rep(3, S_(6,8,8)) },
+    { ex:'rdl', sets:rep(3, S_(8,10,7.5)) }, { ex:'lr', sets:[M_(12,15,8.5,4,4)] } ] },
+  { id:'w4', name:'Old Upper A', next:null, archived:true, pe:[ { ex:'bp', sets:rep(3, S_(5,5,8)) }, { ex:'row', sets:rep(3, S_(8,8,8)) } ] },
+];
+const HELMS = { 10:[100,95,91,87,85,83,81,79], 9.5:[97,93,89,86,84,82,80,77.5], 9:[95,91,87,85,83,81,79,76], 8.5:[93,89,86,84,82,80,77.5,74.5], 8:[91,87,85,83,81,79,76,73], 7.5:[89,86,84,82,80,77.5,74.5,71.5], 7:[87,85,83,81,79,76,73,70] };
+function e1rm(d, t) {
+  if (!d || d.load == null) return null;
+  const reps = t === 'M' ? d.act : d.reps, rpe = t === 'F' ? 10 : d.rpe, row = HELMS[rpe];
+  if (!row || !(reps >= 1 && reps <= 8)) return null;
+  return d.load / (row[reps - 1] / 100);
+}
+const BASE = { sq:[150,1.25], psq:[112.5,.6], bp:[100,.6], dl:[185,1.5], ohp:[57.5,.3], row:[82.5,.6], rdl:[125,1], lat:[62.5,.5], curl:[14,.12], lr:[8,.08] };
+const round = (x, step) => step ? Math.round(x / step) * step : Math.round(x);
+function perform(exId, sets, wk) {
+  const [b, inc] = BASE[exId], step = EX[exId].step; let ref = null;
+  return sets.map(ps => {
+    let d;
+    const base = b + inc * wk;
+    if (ps.t === 'S') {
+      const heavy = ps.hi <= 3, reps = heavy ? 2 : Math.round((ps.lo + ps.hi) / 2), pct = HELMS[ps.rpe][reps - 1] || 72;
+      d = { load: round(base / 0.87 * pct / 100, step), reps, rpe: ps.rpe };
+      const e = e1rm(d, 'S'); if (e) ref = e;
+    } else if (ps.t === 'B') d = { load: round((ref || base) * ps.pct / 100, step), reps: ps.hi - 1, rpe: ps.rpe };
+    else if (ps.t === 'M') d = { load: round(base, step), act: 13, rpe: ps.rpe, minis: [4, 4, 4, 3] };
+    else d = { load: round(base, step), reps: 12, partials: 3 };
+    return d;
+  });
+}
+function buildSession(id, w, date, wk, start, done) {
+  const s = { id, wid: w ? w.id : null, name: w ? w.name : 'Ad hoc', date, state: done ? 'done' : 'created', start: done ? start : null,
+    end: done ? dur(mins(start) + 55 + (id * 7) % 25).replace(/^(\d):/, '0$1:') : null, deleted:false, ex: [] };
+  if (w) s.ex = w.pe.map((pe, i) => { const perf = perform(pe.ex, pe.sets, wk);
+    return { exId: pe.ex, pe: i, sets: pe.sets.map((ps, j) => ({ ...ps, done: done ? perf[j] : null })) }; });
+  return s;
+}
+let S;
+function seed(name) {
+  S = { workouts: JSON.parse(JSON.stringify(WORKOUTS_0)), sessions: [], hist: ['/'], hi: 0, menu: false, nextId: 1 };
+  // Tue/Thu/Sat from 12 Sep 2026 to 3 Dec 2026, a few skipped, cycling Day 1 → 2 → 3 so 3 Dec is Day 1.
+  const dates = []; for (let d = D('2026-09-12'); d <= D('2026-12-03'); d = new Date(d.getTime() + 864e5)) if ([2,4,6].includes(d.getUTCDay())) dates.push(iso(d));
+  const kept = dates.filter((_, i) => i % 9 !== 4);
+  const ws = S.workouts;
+  kept.forEach((date, i) => {
+    const back = kept.length - 1 - i, w = ws[[0, 2, 1][back % 3]];
+    const wk = Math.floor((D(date) - D('2026-09-12')) / (7 * 864e5));
+    S.sessions.push(buildSession(S.nextId++, w, date, wk, '18:05', true));
+  });
+  if (name === 'adhoc') {
+    const s = buildSession(S.nextId++, null, '2026-12-04', 12, '12:10', true);
+    s.name = 'Ad hoc'; s.ex = [ { exId:'bp', pe:null, sets: rep(3, S_(8,10,8)).map(x => ({ ...x, done:{ load:60, reps:10, rpe:8 } })) },
+      { exId:'curl', pe:null, sets: rep(2, F_(10,15)).map(x => ({ ...x, done:{ load:12, reps:14, partials:2 } })) } ];
+    S.sessions.push(s);
+  }
+  if (name === 'created' || name === 'live') {
+    const s = buildSession(S.nextId++, S.workouts[1], TODAY, 12, null, false);
+    if (name === 'live') { s.state = 'live'; s.start = '17:48';
+      const last = lastTime(s.ex[0], s); s.ex[0].sets.slice(0, 3).forEach((x, j) => x.done = last && last.sets[j] ? { ...last.sets[j].done } : null); }
+    S.sessions.push(s);
+  }
+}
+
+// ---------- domain helpers ----------
+const W = id => S.workouts.find(w => w.id === id);
+const sess = id => S.sessions.find(s => String(s.id) === String(id) && !s.deleted);
+const finished = () => S.sessions.filter(s => s.state === 'done' && !s.deleted).sort((a, b) => a.date < b.date ? 1 : -1);
+const unfinished = () => S.sessions.find(s => s.state !== 'done' && !s.deleted);
+function nextWorkout() { const last = finished()[0]; if (!last || !last.wid) return { w:null, last }; const w = W(W(last.wid).next); return { w: w && !w.archived ? w : null, last }; }
+function lastTime(sx, cur) { // Planned Exercise link first, otherwise the same Exercise anywhere (#9)
+  if (cur && cur.wid && sx.pe != null) for (const s of finished()) if (s.wid === cur.wid) { const x = s.ex.find(y => y.pe === sx.pe); if (x) return { s, sets: x.sets }; }
+  for (const s of finished()) for (const x of s.ex) if (x.exId === sx.exId) return { s, sets: x.sets };
+  return null;
+}
+const setsDone = s => s.ex.reduce((n, x) => n + x.sets.filter(y => y.done).length, 0);
+const setsAll = s => s.ex.reduce((n, x) => n + x.sets.length, 0);
+const elapsed = s => s.state === 'live' ? dur(mins(NOW) - mins(s.start)) : null;
+const TYPE = { S:'Straight', B:'Backoff', M:'Myo-rep', F:'To Failure' };
+function tgt(ps) {
+  const r = ps.lo === ps.hi ? `${ps.lo}` : `${ps.lo}–${ps.hi}`;
+  if (ps.t === 'S') return `${r} @${ps.rpe}`;
+  if (ps.t === 'B') return `${r} @${ps.rpe} · ${ps.pct}%`;
+  if (ps.t === 'M') return `${r} @${ps.rpe} + ${ps.count} mini`;
+  return `${r} reps`;
+}
+function doneStr(t, d) {
+  if (!d) return '';
+  if (t === 'M') return `${fmtKg(d.load)}×${d.act}+${d.minis.join('+')}`;
+  if (t === 'F') return `${fmtKg(d.load)}×${d.reps}${d.partials ? '+' + d.partials + 'p' : ''}`;
+  return `${fmtKg(d.load)}×${d.reps}${d.rpe ? ' @' + d.rpe : ''}`;
+}
+function planSummary(sets) {
+  const out = []; let i = 0;
+  while (i < sets.length) { let j = i; const k = JSON.stringify(sets[i]); while (j + 1 < sets.length && JSON.stringify(sets[j + 1]) === k) j++;
+    const n = j - i + 1, ps = sets[i], name = ps.t === 'S' ? '' : TYPE[ps.t] + ' ';
+    out.push(`${n > 1 ? n + ' × ' : ''}${name}${tgt(ps)}`); i = j + 1; }
+  return out.join(', ');
+}
+function exHistory(exId) {
+  return finished().map(s => { const x = s.ex.find(y => y.exId === exId); if (!x) return null;
+    let best = null, top = null; x.sets.forEach(y => { const e = e1rm(y.done, y.t); if (e && (!best || e > best)) { best = e; top = y; } });
+    return { s, x, e1: best, top }; }).filter(Boolean);
+}
+
+// ---------- links ----------
+const go = (path, inner, cls = '') => `<a class="${cls}" data-go="${esc(path)}">${inner}</a>`;
+const row = (path, main, sub = '', val = '', cls = '') => `<div class="row ${cls}" ${path ? `data-go="${esc(path)}"` : ''}><div class="main">${main}${sub ? `<div class="sub">${sub}</div>` : ''}</div>${val ? `<span class="val">${val}</span>` : ''}${path ? '<span class="chev"></span>' : ''}</div>`;
+const act = (a, inner, cls = '') => `<a class="${cls}" data-act="${esc(a)}">${inner}</a>`;
+
+// ---------- shared page bodies ----------
+function startScreen() {
+  const un = unfinished();
+  if (un) return `<div class="card hero-live"><div class="k">Unfinished Session</div><h2>${esc(un.name)}</h2>
+      <div class="dim small">${un.state === 'live' ? `In progress · started ${un.start} · ${elapsed(un)}` : 'Created, not started'} · ${setsDone(un)}/${setsAll(un)} sets</div>
+      ${go('/sessions/' + un.id, 'Continue', 'btn live')}</div>
+      <p class="muted">Only one Session can be unfinished, so starting another waits until this one is finished.</p>`;
+  const { w, last } = nextWorkout();
+  let h = '';
+  if (w) h += `<div class="card"><div class="k">Next up</div><h2>${esc(w.name)}</h2>
+      <div class="dim small">Follows ${esc(W(last.wid).name)} on ${fmtDate(last.date)}</div>
+      <div class="plan">${w.pe.map(pe => `<div><span>${EX[pe.ex].name}</span><span>${planSummary(pe.sets)}</span></div>`).join('')}</div>
+      ${act('begin:' + w.id, 'Begin ' + esc(w.name.split(' · ')[0]), 'btn')}</div>`;
+  else h += `<div class="note">No next Workout: your last Session (${last ? fmtDate(last.date) : 'none'}) was ad hoc. Pick one below.</div>`;
+  const others = S.workouts.filter(x => !x.archived && (!w || x.id !== w.id));
+  h += `<div class="group-label">${w ? 'Or start' : 'Start'}</div><div class="list">${others.map(x => `<div class="row link" data-act="begin:${x.id}"><div class="main">${esc(x.name)}<div class="sub">${x.pe.map(pe => EX[pe.ex].name).join(', ')}</div></div></div>`).join('')}
+      <div class="row link" data-act="begin:adhoc"><div class="main">Empty Session (ad hoc)</div></div></div>`;
+  const f = finished()[0];
+  if (f) h += `<div class="group-label">Last Session</div><div class="list">${row('/sessions/' + f.id, esc(f.name), `${fmtDate(f.date)} · ${f.start}–${f.end} · ${setsAll(f)} sets`)}</div>`;
+  return h;
+}
+function sessionScreen(s, backHere) {
+  const status = s.state === 'created' ? 'Not started' : `Started ${s.start} · ${elapsed(s)}`;
+  let h = `<div class="s-head"><div><div style="font-weight:650">${fmtDate(s.date)}</div><div class="meta">${status} · ${setsDone(s)}/${setsAll(s)} sets</div></div>
+    ${s.state === 'created' ? act('start', 'Start', 'btn') : ''}</div>`;
+  s.ex.forEach((x, i) => {
+    const lt = lastTime(x, s);
+    h += `<div class="s-ex">${go(`/exercises/${x.exId}?back=${encodeURIComponent(backHere)}`, EX[x.exId].name + ' ›', 'name')}
+      <div class="last">${lt ? `Last time ${fmtDate(lt.s.date)}: ${lt.sets.map(y => doneStr(y.t, y.done)).join(', ')}` : 'No history yet'}</div>
+      <div class="boxes">${x.sets.map((y, j) => `<div class="box ${y.done ? 'done' : ''} ${y.extra ? 'extra' : ''}" data-act="fill:${i}:${j}">
+        <div class="t">${TYPE[y.t]}</div><div class="v">${y.done ? doneStr(y.t, y.done) : `<span class="dim">${tgt(y)}</span>`}</div></div>`).join('')}
+        <div class="box add" data-act="addset:${i}">+</div></div></div>`;
+  });
+  h += `<div class="list" style="margin-top:12px">${`<div class="row add" data-act="stub:Add exercise picker (search + Create…), as in #17">+ Add exercise</div>`}</div>`;
+  h += act('finish', 'Finish Session', 'btn ' + (s.state === 'created' ? 'disabled' : 'sec'));
+  return h;
+}
+function finishedSession(s) {
+  let h = `<div class="card"><h2>${esc(s.name)}</h2><div class="dim small">${fmtDate(s.date)} · ${s.start}–${s.end} · ${dur(mins(s.end) - mins(s.start))} · ${setsAll(s)} sets</div></div>`;
+  s.ex.forEach(x => { h += `<div class="group-label">${go(`/exercises/${x.exId}?back=${encodeURIComponent('/sessions/' + s.id)}`, EX[x.exId].name + ' ›')}</div><div class="list">${x.sets.map((y, j) => row(null, `${j + 1}. ${doneStr(y.t, y.done) || '<span class="dim">—</span>'}`, '', TYPE[y.t])).join('')}</div>`; });
+  h += `<div class="group-label">&nbsp;</div><div class="list"><div class="row link" data-act="stub:Save as Workout: preview + name (#17)">Save as Workout</div>
+    <div class="row link" data-act="stub:Edit a finished Session: same box overview as logging">Edit</div>
+    <div class="row danger" data-act="stub:Delete: soft delete, purged after 30 days (#18)">Delete Session</div></div>`;
+  return h;
+}
+function sessionsList() {
+  const un = unfinished(); let h = '';
+  if (un) h += `<div class="group-label">Unfinished</div><div class="list">${row('/sessions/' + un.id, esc(un.name), un.state === 'live' ? `In progress · ${elapsed(un)}` : 'Not started', '')}</div>`;
+  const byMonth = {}; finished().forEach(s => { const k = MONTHS[D(s.date).getUTCMonth()] + ' ' + D(s.date).getUTCFullYear(); (byMonth[k] = byMonth[k] || []).push(s); });
+  Object.entries(byMonth).forEach(([m, list]) => { h += `<div class="group-label">${m}</div><div class="list">${list.map(s => row('/sessions/' + s.id, esc(s.name), `${fmtDate(s.date)} · ${dur(mins(s.end) - mins(s.start))} · ${setsAll(s)} sets`)).join('')}</div>`; });
+  return h;
+}
+function workoutsList() {
+  const act_ = S.workouts.filter(w => !w.archived), arc = S.workouts.filter(w => w.archived);
+  return `<div class="group-label">Workouts</div><div class="list">${act_.map(w => row('/workouts/' + w.id, esc(w.name), `${w.pe.length} exercises${w.next ? ' · then ' + esc(W(w.next).name) : ''}`)).join('')}
+    <div class="row add" data-act="stub:New Workout → Workout screen (#17)">+ New Workout</div></div>
+    <div class="group-label">Archived</div><div class="list">${arc.map(w => row('/workouts/' + w.id, esc(w.name), 'Archived')).join('')}</div>`;
+}
+function workoutPage(w) {
+  const un = unfinished();
+  return `<div class="list" style="margin-top:12px">${row(null, 'Name', '', esc(w.name))}${row(null, 'Next Workout', '', w.next ? esc(W(w.next).name) : 'None')}</div>
+    <div class="group-label">Exercises</div><div class="list">${w.pe.map((pe, i) => row(`/workouts/${w.id}/exercises/${i}`, EX[pe.ex].name, planSummary(pe.sets))).join('')}
+    <div class="row add" data-act="stub:Exercise picker (#17)">+ Add exercise</div></div>
+    ${w.archived ? '' : act('begin:' + w.id, 'Start a Session from this Workout', 'btn ' + (un ? 'disabled' : ''))}
+    ${un && !w.archived ? '<p class="muted">Finish the unfinished Session first.</p>' : ''}
+    <div class="list" style="margin-top:12px"><div class="row danger" data-act="stub:Archive / Delete (#17)">${w.archived ? 'Unarchive' : 'Archive'}</div></div>`;
+}
+function plannedExercisePage(w, i) {
+  const pe = w.pe[i];
+  return `<div class="list" style="margin-top:12px">${row(`/exercises/${pe.ex}?back=${encodeURIComponent(`/workouts/${w.id}/exercises/${i}`)}`, EX[pe.ex].name, 'Exercise history and settings')}
+    <div class="row link" data-act="stub:Swap exercise (breaks the history link, #7)">Swap exercise</div></div>
+    <div class="group-label">Planned Sets</div><div class="list">${pe.sets.map((ps, j) => row(null, `${j + 1}. ${TYPE[ps.t]}`, '', tgt(ps))).join('')}
+    <div class="row add" data-act="stub:+ Add set copies the last set (#17)">+ Add set</div></div>`;
+}
+function bars(vals, labels, unit, color) {
+  const W_ = 340, H = 110, max = Math.max(...vals, 1), bw = W_ / vals.length;
+  return `<svg viewBox="0 0 ${W_} ${H + 16}">${vals.map((v, i) => { const h = Math.round(v / max * H);
+    return `<rect x="${i * bw + 3}" y="${H - h}" width="${bw - 6}" height="${h}" rx="3" fill="${color}"/>${i % 3 === 2 || i === vals.length - 1 ? `<text x="${i * bw + bw / 2}" y="${H + 13}" font-size="9" text-anchor="middle" fill="#888">${labels[i]}</text>` : ''}`; }).join('')}</svg>`;
+}
+function progressPage() {
+  const weeks = []; for (let i = 11; i >= 0; i--) { const end = new Date(D(TODAY).getTime() - i * 7 * 864e5), start = new Date(end.getTime() - 6 * 864e5); weeks.push([iso(start), iso(end)]); }
+  const inW = ([a, b]) => finished().filter(s => s.date >= a && s.date <= b);
+  const sets = weeks.map(w => inW(w).reduce((n, s) => n + setsAll(s), 0)), time = weeks.map(w => inW(w).reduce((n, s) => n + mins(s.end) - mins(s.start), 0) / 60);
+  const labels = weeks.map(w => fmtDate(w[1]).slice(4));
+  const exs = Object.keys(EX).map(id => ({ id, h: exHistory(id) })).filter(x => variant === 'A' || x.h.length);
+  exs.sort((a, b) => (b.h[0] ? b.h[0].s.date : '') < (a.h[0] ? a.h[0].s.date : '') ? -1 : 1);
+  return `<div class="group-label">Workload · last 12 weeks</div>
+    <div class="chart"><div class="ttl">Sets per week <span>· this week ${sets[11]}</span></div>${bars(sets, labels, 'sets', '#0a66d8')}</div>
+    <div class="chart" style="margin-top:10px"><div class="ttl">Time per week <span>· this week ${time[11].toFixed(1)} h</span></div>${bars(time, labels, 'h', '#1f8a4c')}</div>
+    <div class="group-label">Exercises</div><div class="list">${exs.map(x => row('/exercises/' + x.id + (variant === 'A' ? '' : '?back=%2Fprogress'), EX[x.id].name, x.h[0] ? `Last ${fmtDate(x.h[0].s.date)}` : 'No Sessions yet')).join('')}
+    ${variant === 'A' ? '<div class="row add" data-act="stub:New Exercise: name + Load Step">+ New Exercise</div>' : ''}</div>
+    ${variant === 'A' ? '<p class="muted">In this variant the Progress list is also where Exercises are managed: it includes ones with no history, and each Exercise page holds its settings.</p>' : ''}`;
+}
+function exercisesList() {
+  const ids = Object.keys(EX).sort((a, b) => EX[a].name < EX[b].name ? -1 : 1);
+  return `<div class="list" style="margin-top:12px">${ids.map(id => { const h = exHistory(id); return row('/exercises/' + id, EX[id].name, h.length ? `${h.length} Sessions` : 'No Sessions yet', EX[id].step ? `step ${fmtKg(EX[id].step)} kg` : ''); }).join('')}
+    <div class="row add" data-act="stub:New Exercise: name + Load Step">+ New Exercise</div></div>
+    <p class="muted">Your own list. The starter list was copied in at sign-up.</p>`;
+}
+function exercisePage(id) {
+  const h = exHistory(id), pts = h.filter(x => x.e1).slice(0, 24).reverse();
+  let chart = '<p class="muted">No Sessions yet.</p>';
+  if (pts.length > 1) { const vs = pts.map(p => p.e1), mn = Math.min(...vs) * 0.98, mx = Math.max(...vs) * 1.02, W_ = 340, H = 100;
+    const xy = pts.map((p, i) => [i / (pts.length - 1) * (W_ - 10) + 5, H - (p.e1 - mn) / (mx - mn) * H]);
+    chart = `<div class="chart"><div class="ttl">≈e1RM per Session <span>· latest ≈${Math.round(vs[vs.length - 1])} kg</span></div><svg viewBox="0 0 ${W_} ${H + 6}"><polyline fill="none" stroke="#0a66d8" stroke-width="2" points="${xy.map(p => p.join(',')).join(' ')}"/>${xy.map(p => `<circle cx="${p[0]}" cy="${p[1]}" r="2.5" fill="#0a66d8"/>`).join('')}</svg></div>`; }
+  return `<div class="group-label">History</div>${chart}
+    <div class="group-label">Last ${Math.min(10, h.length)} Sessions</div><div class="list">${h.slice(0, 10).map(x => row('/sessions/' + x.s.id + '?back=' + encodeURIComponent('/exercises/' + id), fmtDate(x.s.date), x.x.sets.map(y => doneStr(y.t, y.done)).join(', '), x.e1 ? '≈' + Math.round(x.e1) : '')).join('') || row(null, '<span class="dim">None yet</span>')}</div>
+    <div class="group-label">Settings</div><div class="list">${row(null, 'Name', '', EX[id].name)}${`<div class="row" data-act="stub:Load Step picker"><div class="main">Load Step</div><span class="val">${EX[id].step ? fmtKg(EX[id].step) + ' kg' : 'None'}</span><span class="chev"></span></div>`}</div>`;
+}
+function accountPage() {
+  return `<div class="list" style="margin-top:12px">${row(null, 'Email', '', 'you@example.com')}<div class="row link" data-act="stub:Change password form">Change password</div></div>
+    <div class="list" style="margin-top:12px"><div class="row danger" data-act="logout">Log out</div></div>`;
+}
+function homeB() {
+  const un = unfinished(); const { w } = nextWorkout(); const f = finished()[0];
+  let hero;
+  if (un) hero = `<div class="card hero-live"><div class="k">${un.state === 'live' ? '● In progress' : 'Not started'}</div><h2>${esc(un.name)}</h2>
+      <div class="dim small">${un.state === 'live' ? `Started ${un.start} · ${elapsed(un)} · ` : ''}${setsDone(un)}/${setsAll(un)} sets</div>${go('/sessions/' + un.id, 'Continue', 'btn live')}</div>`;
+  else if (w) hero = `<div class="card"><div class="k">Next up</div><h2>${esc(w.name)}</h2>
+      <div class="plan">${w.pe.map(pe => `<div><span>${EX[pe.ex].name}</span><span>${planSummary(pe.sets)}</span></div>`).join('')}</div>
+      ${act('begin:' + w.id, 'Begin ' + esc(w.name.split(' · ')[0]), 'btn')}${go('/sessions/new', 'Other Workout or empty Session', 'btn sec')}</div>`;
+  else hero = `<div class="card"><div class="k">Start a Session</div><div class="dim small">Your last Session was ad hoc, so there's no next Workout.</div>${go('/sessions/new', 'Choose a Workout', 'btn')}</div>`;
+  const ico = (c, g) => `<span class="ico" style="background:${c}">${g}</span>`;
+  const r = (p, i, t, v) => `<div class="row" data-go="${p}">${i}<div class="main">${t}</div><span class="val">${v}</span><span class="chev"></span></div>`;
+  const wkSets = finished().filter(s => s.date > iso(new Date(D(TODAY).getTime() - 7 * 864e5))).reduce((n, s) => n + setsAll(s), 0);
+  return `${hero}<div class="list" style="margin-top:16px">
+    ${r('/sessions', ico('#e8590c', '≡'), 'Sessions', f ? 'Last ' + fmtDate(f.date) : '')}
+    ${r('/workouts', ico('#0a66d8', '▤'), 'Workouts', S.workouts.filter(x => !x.archived).length + ' active')}
+    ${r('/progress', ico('#1f8a4c', '▲'), 'Progress', wkSets + ' sets this week')}
+    ${r('/exercises', ico('#7a4fd6', '◆'), 'Exercises', Object.keys(EX).length)}</div>
+    <div class="list" style="margin-top:16px">${r('/account', ico('#8a8a90', '●'), 'Account', '')}</div>`;
+}
+
+// ---------- routing (shared URLs, per-variant landing and parents) ----------
+const HOME = { path:'/', label:'Home' };
+function titleOf(path) { const r = resolve(path, 0); return r.redirect ? titleOf(r.redirect) : (r.short || r.title); }
+function resolve(path, depth = 0) {
+  const [p, q] = path.split('?'), back = new URLSearchParams(q || '').get('back'), seg = p.split('/').filter(Boolean), V = variant;
+  const up = (dflt) => back && depth < 3 ? { path: back, label: titleOf(back) } : dflt;
+  const top = r => Object.assign(r, V === 'B' ? { parent: up(HOME) } : { root: true, parent: back ? up(null) : null });
+  if (p === '/' || p === '') {
+    if (V === 'B') return { title:'Chalkbook', home:true, body: homeB };
+    const un = unfinished(); if (un) return { redirect: '/sessions/' + un.id };
+    return { title:'Today', root:true, body: startScreen };
+  }
+  if (seg[0] === 'sessions') {
+    if (!seg[1]) return top({ title:'Sessions', body: sessionsList });
+    if (seg[1] === 'new') return V === 'B' ? { title:'Start a Session', parent: HOME, body: startScreen } : { redirect:'/' };
+    const s = sess(seg[1]); if (!s) return { redirect:'/' };
+    if (s.state !== 'done') return Object.assign({ title: s.name, short:'Session', session: s, body: () => sessionScreen(s, p) },
+      V === 'B' ? { parent: HOME } : { root: true });
+    return { title: fmtDate(s.date), parent: up({ path:'/sessions', label:'Sessions' }), body: () => finishedSession(s) };
+  }
+  if (seg[0] === 'workouts') {
+    if (!seg[1]) return top({ title:'Workouts', body: workoutsList });
+    const w = W(seg[1]); if (!w) return { redirect:'/workouts' };
+    if (seg[2] === 'exercises') return { title: EX[w.pe[seg[3]].ex].name, parent: { path:'/workouts/' + w.id, label: w.name.split(' · ')[0] }, body: () => plannedExercisePage(w, +seg[3]) };
+    return { title: w.name, short: w.name.split(' · ')[0], parent: up({ path:'/workouts', label:'Workouts' }), body: () => workoutPage(w) };
+  }
+  if (seg[0] === 'progress') return top({ title:'Progress', body: progressPage });
+  if (seg[0] === 'exercises') {
+    if (!seg[1]) return V === 'A' ? { redirect:'/progress' } : top({ title:'Exercises', body: exercisesList });
+    return { title: EX[seg[1]].name, parent: up(V === 'A' ? { path:'/progress', label:'Progress' } : { path:'/exercises', label:'Exercises' }), body: () => exercisePage(seg[1]) };
+  }
+  if (seg[0] === 'account') return V === 'A' ? { title:'Account', parent: up({ path:'/', label:'Today' }), body: accountPage } : top({ title:'Account', body: accountPage });
+  if (seg[0] === 'login') return { title:'Log in', login:true, body: () => `<div class="card"><h2>Chalkbook</h2><p class="dim small">Logged out. Logging in lands on <code>/</code>.</p>${act('login', 'Log in', 'btn')}</div>` };
+  return { redirect:'/' };
+}
+
+// ---------- shell per variant ----------
+function liveLabel(un) { return un.state === 'live' ? `${elapsed(un)}` : 'not started'; }
+function header(r) {
+  const V = variant, un = unfinished();
+  const left = r.parent ? go(r.parent.path, '‹ ' + esc(r.parent.label), 'up') : '';
+  let right = '';
+  if (V === 'A' && r.root && !r.session) right = go('/account', '<span class="avatar">P</span>');
+  if ((V === 'A' || V === 'B') && r.session && r.session.state !== 'created') right = act('finish', 'Finish', 'up');
+  if (V === 'C') {
+    if (un && !(r.session && r.session.id === un.id)) right += go('/sessions/' + un.id, `● ${liveLabel(un)}`, 'pill-live' + (un.state === 'live' ? '' : ' idle'));
+    right += act('menu', '☰', 'burger');
+  }
+  if (V === 'A' && r.root && !r.session) return `<header class="big"><div><h1>${esc(r.title)}</h1>${r.title === 'Today' ? `<div class="sub">${fmtDate(TODAY)}</div>` : ''}</div>${right}</header>`;
+  if (V === 'B' && r.home) return `<header class="big"><div><h1>Chalkbook</h1><div class="sub">${fmtDate(TODAY)}</div></div></header>`;
+  return `<header class="top"><div class="l">${left}</div><h1>${esc(r.title)}</h1><div class="r">${right}</div></header>`;
+}
+function tabFor(path, r) {
+  const p = path.split('?')[0];
+  if (r.session || p === '/' || p === '/account') return 'today';
+  if (p.startsWith('/sessions')) return 'sessions';
+  if (p.startsWith('/workouts')) return 'workouts';
+  return 'progress';
+}
+function chrome(path, r) {
+  const V = variant, un = unfinished(), onIt = r.session && un && r.session.id === un.id;
+  if (r.login) return '';
+  if (V === 'A') {
+    const cur = tabFor(path, r), t = (k, p, i, l) => `<a class="${cur === k ? 'on' : ''}" data-go="${p}"><span class="i">${i}</span>${l}${k === 'today' && un ? '<span class="dot"></span>' : ''}</a>`;
+    return (un && !onIt ? `<div class="minibar" data-go="/sessions/${un.id}"><span class="d ${un.state === 'live' ? '' : 'idle'}"></span><div class="m"><b>${esc(un.name)}</b> · ${un.state === 'live' ? `${elapsed(un)} · ${setsDone(un)}/${setsAll(un)} sets` : 'not started'}</div><span class="go">Resume</span></div>` : '')
+      + `<nav class="tabs">${t('today', '/', '●', 'Today')}${t('sessions', '/sessions', '≡', 'Sessions')}${t('workouts', '/workouts', '▤', 'Workouts')}${t('progress', '/progress', '▲', 'Progress')}</nav>`;
+  }
+  return '';
+}
+function banner(r) {
+  const un = unfinished();
+  if (variant !== 'B' || !un || r.home || r.session || r.login) return '';
+  return `<div class="banner ${un.state === 'live' ? '' : 'idle'}" data-go="/sessions/${un.id}"><span>●</span><span><b>${esc(un.name)}</b> · ${un.state === 'live' ? elapsed(un) + ' · ' + setsDone(un) + '/' + setsAll(un) + ' sets' : 'not started'}</span><span class="go">Resume ›</span></div>`;
+}
+function menuSheet(path) {
+  const un = unfinished(), p = path.split('?')[0];
+  const item = (to, label, sub = '') => row(to, label, sub, '', p === to || (to !== '/' && p.startsWith(to)) ? 'cur' : '');
+  return `<div class="sheet-bg" data-act="menu"><div class="sheet"><h2>Chalkbook · ${fmtDate(TODAY)}</h2>
+    <div class="list">${item('/', un ? '● ' + esc(un.name) : 'Today', un ? (un.state === 'live' ? 'In progress · ' + elapsed(un) : 'Not started') : 'Start a Session')}</div>
+    <div class="list" style="margin-top:12px">${item('/sessions', 'Sessions')}${item('/workouts', 'Workouts')}${item('/progress', 'Progress')}${item('/exercises', 'Exercises')}</div>
+    <div class="list" style="margin-top:12px">${item('/account', 'Account')}<div class="row danger" data-act="logout">Log out</div></div></div></div>`;
+}
+
+// ---------- render ----------
+let showState = !matchMedia('(max-width:700px)').matches;
+function render() {
+  let path = S.hist[S.hi], r = resolve(path), guard = 0;
+  while (r.redirect && guard++ < 5) { path = r.redirect; S.hist[S.hi] = path; r = resolve(path); }
+  document.getElementById('urlbar').innerHTML = `<button data-act="back" ${S.hi ? '' : 'disabled'} title="Browser back (Safari ‹ / edge swipe)">‹</button><button data-act="fwd" ${S.hi < S.hist.length - 1 ? '' : 'disabled'} title="Browser forward">›</button><span class="u">chalkbook.fly.dev${esc(path)}</span>`;
+  const scr = document.getElementById('screen');
+  scr.innerHTML = header(r) + banner(r) + r.body();
+  scr.style.paddingBottom = variant === 'A' ? '170px' : '40px';
+  document.getElementById('chrome').innerHTML = chrome(path, r);
+  document.getElementById('sheet-root').innerHTML = S.menu ? menuSheet(path) : '';
+  document.getElementById('sw-label').textContent = `${variant} (${VARIANTS[variant]})`;
+  document.getElementById('seed').value = seedName;
+  const un = unfinished(), nx = nextWorkout();
+  const st = document.getElementById('state');
+  st.className = showState ? 'on' : ''; st.style.display = showState ? '' : 'none';
+  st.textContent = `VARIANT ${variant}: ${VARIANTS[variant]}\n${DESCR[variant].replace(/\n/g, ' ')}\n\nseed: ${seedName}\nurl: ${path}\npage: ${r.title}${r.parent ? `\nup-link: ‹ ${r.parent.label} → ${r.parent.path}` : r.root || r.home ? '\nup-link: none (top level)' : ''}\n`
+    + `\nbrowser history (${S.hi + 1}/${S.hist.length}):\n${S.hist.map((h, i) => (i === S.hi ? ' → ' : '   ') + h).join('\n')}\n`
+    + `\nunfinished Session: ${un ? `#${un.id} ${un.name} [${un.state}] ${setsDone(un)}/${setsAll(un)} sets${un.start ? ' started ' + un.start : ''}` : 'none'}`
+    + `\nnext Workout: ${nx.w ? nx.w.name : 'none'} (last finished: ${nx.last ? nx.last.name + ', ' + fmtDate(nx.last.date) : '—'})`
+    + `\nlanding after login: ${variant === 'B' ? '/ (Home hub)' : un ? '/ → redirects to /sessions/' + un.id : '/ (start screen)'}`
+    + `\n\n"now" is ${fmtDate(TODAY)} ${NOW}. Set boxes: tap to fill with Last Time (the entry sheet from #11 is stubbed).`;
+  scr.scrollTop = 0;
+  try { const u = new URL(location); u.searchParams.set('variant', variant); u.searchParams.set('seed', seedName); history.replaceState(null, '', u); } catch (e) { /* hosted copy: no URL access */ }
+}
+function nav(path, replace) { S.menu = false; if (replace) S.hist[S.hi] = path; else { S.hist = S.hist.slice(0, S.hi + 1); S.hist.push(path); S.hi++; } render(); }
+let toastT;
+function toast(msg) { const t = document.getElementById('toast'); t.textContent = msg; t.classList.add('on'); clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove('on'), 2600); }
+
+document.getElementById('phone').addEventListener('click', e => {
+  const el = e.target.closest('[data-act],[data-go]'); if (!el) return;
+  if (el.dataset.go) return nav(el.dataset.go);
+  const a = el;
+  {
+    const [k, x, y] = a.dataset.act.split(':'); const un = unfinished();
+    if (k === 'back') { if (S.hi) { S.hi--; S.menu = false; render(); } return; }
+    if (k === 'fwd') { if (S.hi < S.hist.length - 1) { S.hi++; render(); } return; }
+    if (k === 'menu') { S.menu = !S.menu; render(); return; }
+    if (k === 'stub') { toast(a.dataset.act.slice(5)); return; }
+    if (k === 'logout') { nav('/login'); return; }
+    if (k === 'login') { S.hist = ['/']; S.hi = 0; render(); return; }
+    if (k === 'begin') {
+      if (un) { toast('Finish the unfinished Session first'); return; }
+      const w = x === 'adhoc' ? null : W(x), s = buildSession(S.nextId++, w, TODAY, 12, null, false);
+      S.sessions.push(s); nav('/sessions/' + s.id); toast('Session created (not started)'); return;
+    }
+    if (k === 'start' && un) { un.state = 'live'; un.start = NOW; render(); return; }
+    if (k === 'fill' && un) {
+      const sx = un.ex[+x], set = sx.sets[+y];
+      if (un.state === 'created') { un.state = 'live'; un.start = NOW; toast('“Start now?” → started (prompt from #11)'); }
+      else toast('Entry sheet from #11, stubbed: filled with Last Time');
+      if (set.done) set.done = null; else { const lt = lastTime(sx, un); set.done = lt && lt.sets[+y] ? { ...lt.sets[+y].done } : (set.t === 'M' ? { load:10, act:12, rpe:8, minis:[4,4] } : set.t === 'F' ? { load:10, reps:12, partials:0 } : { load:50, reps:8, rpe:8 }); }
+      render(); return;
+    }
+    if (k === 'addset' && un) { const sx = un.ex[+x]; sx.sets.push({ ...sx.sets[sx.sets.length - 1], done:null, extra:true }); render(); return; }
+    if (k === 'finish' && un) {
+      un.ex.forEach(sx => sx.sets = sx.sets.filter(z => z.done)); un.ex = un.ex.filter(sx => sx.sets.length);
+      un.state = 'done'; un.end = NOW; if (!un.start) un.start = NOW;
+      nav('/sessions/' + un.id, true); toast('Finished: empty boxes dropped'); return;
+    }
+  }
+});
+document.getElementById('switcher').addEventListener('click', e => {
+  const b = e.target.closest('[data-sw]'); if (!b) return;
+  if (b.dataset.sw === 'state') { showState = !showState; render(); return; }
+  variant = KEYS[(KEYS.indexOf(variant) + +b.dataset.sw + KEYS.length) % KEYS.length]; S.menu = false; render();
+});
+document.getElementById('seed').addEventListener('change', e => { seedName = e.target.value; seed(seedName); render(); });
+document.addEventListener('keydown', e => {
+  if (e.target.closest('input,textarea,select,[contenteditable]')) return;
+  if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') { variant = KEYS[(KEYS.indexOf(variant) + (e.key === 'ArrowRight' ? 1 : -1) + KEYS.length) % KEYS.length]; S.menu = false; render(); }
+});
+seed(seedName); render();
+</script>
+</body>
+</html>
