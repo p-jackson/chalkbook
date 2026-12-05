@@ -25,6 +25,7 @@ clap = { version = "4", features = ["derive", "env"] }
 ignore = "0.4"
 proc-macro2 = { version = "1", features = ["span-locations"] }
 scraper = "0.29"
+serde_json = "1"
 sqlx = { version = "=0.9.1", default-features = false, features = ["sqlite-bundled", "runtime-tokio", "macros", "migrate"] }
 syn = { version = "2", features = ["full", "visit", "extra-traits"] }
 tempfile = "3"

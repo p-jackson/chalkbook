@@ -12,6 +12,7 @@ You need:
 
 - [rustup](https://rustup.rs). `rust-toolchain.toml` pins the toolchain, and rustup installs it on first use.
 - Node 24 or later, for the Playwright tests in `e2e/`.
+- Docker, running. The visual tests' browser runs in the pinned `mcr.microsoft.com/playwright` image, pulled on first use.
 - Two cargo tools:
 
   ```sh
@@ -38,9 +39,20 @@ On first run it installs the npm packages and Playwright's WebKit. If a cargo to
 5. migrations: none merged into `main` has changed, and `.sqlx/` matches the queries
 6. the Rust tests: domain, db, web in-process, and the `boundaries` rules
 7. `tsc` and eslint in `e2e/`
-8. Playwright
+8. Playwright: `functional` in native WebKit, and `visual` (the `@visual` screenshot baselines) with its browser in the pinned Playwright container
 
-For quicker loops while you work, use `cargo xtask lint`, `cargo xtask test` and `cargo xtask e2e [--project functional|visual]`.
+It checks that Docker is running before step 1. For quicker loops while you work, use `cargo xtask lint`, `cargo xtask test` and `cargo xtask e2e [--project functional|visual]`. Only `--project functional` works without Docker.
+
+## Visual baselines
+
+Screenshot baselines live in `e2e/tests/__screenshots__/` and are compared with zero pixel tolerance. They only ever come from the Linux container ([ADR 0005](docs/adr/0005-visual-baselines-only-from-the-pinned-container.md)), because WebKit renders text differently on a Mac. When a change is meant to move pixels:
+
+```sh
+cargo xtask e2e --update-snapshots   # regenerate, then review the PNGs in the diff
+cargo xtask pr-shots [--base <branch>]  # before/after pairs for the PR, in target/pr-shots/
+```
+
+Every `ui` component's named examples render at `/_playground` in builds with the `test-support` feature, and each one has a baseline.
 
 ## Running the app
 
@@ -50,7 +62,13 @@ For quicker loops while you work, use `cargo xtask lint`, `cargo xtask test` and
 DATABASE_PATH=chalkbook.db target/debug/chalkbook serve
 ```
 
-`cargo xtask dev --fixture <name>`, which serves a seeded database with a frozen clock, arrives with [sign-up and login](https://github.com/p-jackson/chalkbook/issues/26).
+To click through it, by hand or with the Playwright MCP that `.mcp.json` configures (WebKit at iPhone 15):
+
+```sh
+cargo xtask dev
+```
+
+This builds with `test-support`, then serves a fresh database in `target/dev/` on a free port with a frozen clock, and logs the URL. `--fixture <name>`, for a seeded database, arrives with [sign-up and login](https://github.com/p-jackson/chalkbook/issues/26).
 
 ## Layout
 
@@ -58,12 +76,12 @@ DATABASE_PATH=chalkbook.db target/debug/chalkbook serve
 |---|---|
 | `crates/domain` | Value types (`domain::model`) and computations as free functions. Pure. |
 | `crates/db` | Migrations and every sqlx query, grouped by aggregate and scoped by user. |
-| `crates/ui` | Every component and all styling: the Tailwind theme and the document shell. |
-| `crates/web` | Pages, routes, shards, procedures, auth, and the `chalkbook` binary. No styling. |
+| `crates/ui` | Every component and all styling: the Tailwind theme, the self-hosted font, the document shell, the layout primitives and each component's named examples. |
+| `crates/web` | Pages, routes, shards, procedures, auth, `/_playground` (with `test-support`), and the `chalkbook` binary. No styling. |
 | `crates/fixtures` | Named seed states shared by Rust tests, Playwright and agents. |
 | `crates/boundaries` | A `syn` test enforcing the rules the compiler can't check. |
 | `crates/xtask` | The task runner. |
-| `e2e/` | Playwright tests: WebKit at iPhone 15 size. The only Node package. |
+| `e2e/` | Playwright tests: WebKit at iPhone 15 size, and the visual baselines. The only Node package. |
 | `.sqlx/` | Offline query metadata, so builds never need a database. |
 
 ## Docs
@@ -71,6 +89,7 @@ DATABASE_PATH=chalkbook.db target/debug/chalkbook serve
 - [`GLOSSARY.md`](GLOSSARY.md): the domain language. Workout, Session, Set and so on mean exactly what it says.
 - [`docs/adr/`](docs/adr/): architecture decisions.
 - [`AGENTS.md`](AGENTS.md): instructions for coding agents, including the PR policy.
+- [`.claude/skills/open-pr`](.claude/skills/open-pr/SKILL.md): how a PR is opened, and [`.github/pull_request_template.md`](.github/pull_request_template.md): what it contains.
 
 ## Licence
 

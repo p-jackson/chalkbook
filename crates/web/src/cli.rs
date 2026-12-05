@@ -34,6 +34,29 @@ struct ServeArgs {
     /// database somewhere off the volume.
     #[arg(long, env = "DATABASE_PATH")]
     database_path: PathBuf,
+    /// Freeze the clock at this instant, in milliseconds since the Unix epoch,
+    /// so every request sees the same "now". For screenshots and fixtures.
+    #[cfg(feature = "test-support")]
+    #[arg(long, value_name = "UNIX_MILLIS")]
+    frozen_clock: Option<i64>,
+}
+
+impl ServeArgs {
+    #[cfg(feature = "test-support")]
+    fn clock(&self) -> Clock {
+        self.frozen_clock.map_or(Clock::System, |millis| {
+            Clock::Frozen(domain::model::Instant::from_unix_millis(millis))
+        })
+    }
+
+    #[cfg(not(feature = "test-support"))]
+    #[expect(
+        clippy::unused_self,
+        reason = "only test-support builds read a frozen clock from the arguments"
+    )]
+    fn clock(&self) -> Clock {
+        Clock::System
+    }
 }
 
 /// Parses the command line and runs it.
@@ -56,7 +79,7 @@ async fn serve(args: ServeArgs) -> anyhow::Result<()> {
     let addr: SocketAddr = listener.local_addr()?;
     tracing::info!("listening on http://{addr}");
 
-    topcoat::serve(listener, crate::router(pool.clone(), Clock::System, assets)).await?;
+    topcoat::serve(listener, crate::router(pool.clone(), args.clock(), assets)).await?;
     // Closing runs `PRAGMA optimize` on each connection.
     pool.close().await;
     Ok(())

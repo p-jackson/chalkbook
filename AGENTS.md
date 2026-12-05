@@ -4,11 +4,15 @@
 
 `cargo xtask check` is the single gate: "done" means it passed. Its 8 steps run in order and none can be skipped. Use `cargo xtask lint` / `test` / `e2e [--project functional|visual] [--update-snapshots]` only while iterating.
 
+The gate needs Docker: the `visual` project's browser runs in the pinned Playwright container (ADR 0005). Regenerate baselines only with `cargo xtask e2e --update-snapshots`, never from a native browser.
+
+Every `ui` component has named examples in an `EXAMPLES` list chained into `ui::examples::all()`. Each gets a page on `/_playground` and a `@visual` baseline automatically.
+
 Never edit a migration that exists on `main`; add a new one. Dev and test databases are disposable: if sqlx reports a missing migration locally, delete the DB.
 
 ## Pull requests
 
-- Open PRs with the `open-pr` skill. Until it exists, follow this policy by hand.
+- Open PRs with the `open-pr` skill (`.claude/skills/open-pr`), and use it again to refresh a PR's Screenshots after UI changes.
 - Base a PR on `main` when every blocker of its issue is merged.
 - Stack it with `gh stack` (the `gh-stack` skill) on a blocker's open PR, or to split a big slice into layers along crate boundaries. Each layer passes `cargo xtask check`.
 

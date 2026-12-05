@@ -3,6 +3,7 @@
 //! `cargo xtask check` is the single verification command: "done" means it
 //! passed. Its steps run in order, the first failure stops the run, and none can
 //! be skipped. `lint`, `test` and `e2e` run parts of it, for iterating only.
+//! `pr-shots` prepares a PR's screenshots and checks nothing.
 
 #![expect(
     clippy::print_stderr,
@@ -17,7 +18,10 @@ use std::{
 use anyhow::{Context as _, bail, ensure};
 use clap::{Parser, Subcommand, ValueEnum};
 
+mod browser_container;
+mod git;
 mod migrations;
+mod pr_shots;
 
 #[derive(Parser)]
 #[command(name = "cargo xtask", about = "Chalkbook's task runner")]
@@ -45,6 +49,18 @@ enum Task {
         /// Passed on to `playwright test`, after `--`.
         #[arg(last = true)]
         playwright_args: Vec<String>,
+    },
+    /// Serve chalkbook (with `test-support`) on a free port over a fresh
+    /// database in `target/dev/`, with the clock frozen like the e2e tests'.
+    /// For clicking through by hand or with the Playwright MCP.
+    Dev,
+    /// The `@visual` baselines changed since the merge-base with the PR's base
+    /// branch, as before/after pairs in `target/pr-shots/`, with the Screenshots
+    /// markdown and `gh --attach` arguments. Checks nothing.
+    PrShots {
+        /// The branch the PR merges into: `main`, or the branch below it in a stack.
+        #[arg(long, default_value = "main")]
+        base: String,
     },
 }
 
@@ -109,6 +125,8 @@ fn main() -> anyhow::Result<()> {
     let workspace = Workspace::locate()?;
     match Cli::parse().command {
         Task::Check => {
+            // Fail now, not after seven steps: the last one needs Docker.
+            browser_container::require_docker()?;
             for (index, step) in CHECK.iter().enumerate() {
                 let number = index + 1;
                 eprintln!("\n==> [{number}/{}] {}", CHECK.len(), step.name);
@@ -129,6 +147,8 @@ fn main() -> anyhow::Result<()> {
             update_snapshots,
             playwright_args,
         } => e2e(&workspace, project, update_snapshots, &playwright_args),
+        Task::Dev => dev(&workspace),
+        Task::PrShots { base } => pr_shots::run(&workspace.root, &workspace.target, &base),
     }
 }
 
@@ -272,7 +292,17 @@ fn sqlx_prepare_check(workspace: &Workspace) -> anyhow::Result<()> {
 fn rust_tests(workspace: &Workspace) -> anyhow::Result<()> {
     run(workspace
         .cargo()
-        .args(["test", "--workspace", "--all-features"]))
+        .args(["test", "--workspace", "--all-features"]))?;
+    // The in-process app tests again, built as production is: without
+    // `test-support`, so they check that `/_playground` isn't there.
+    run(workspace.cargo().args([
+        "test",
+        "-p",
+        "web",
+        "--no-default-features",
+        "--test",
+        "app",
+    ]))
 }
 
 fn e2e_lint(workspace: &Workspace) -> anyhow::Result<()> {
@@ -287,20 +317,31 @@ fn e2e(
     update_snapshots: bool,
     playwright_args: &[String],
 ) -> anyhow::Result<()> {
+    let visual = !matches!(project, Some(Project::Functional));
+    if visual {
+        browser_container::require_docker()?;
+    }
     npm_install(workspace)?;
     let chalkbook = build_chalkbook(workspace)?;
     run(workspace.npx().args(["playwright", "install", "webkit"]))?;
+    // Kept until Playwright exits; dropping it removes the container.
+    let container = if visual {
+        Some(browser_container::BrowserContainer::start(
+            &workspace.e2e_dir(),
+        )?)
+    } else {
+        None
+    };
 
     let mut command = workspace.npx();
     command
         .args(["playwright", "test"])
         .env("CHALKBOOK_BIN", &chalkbook);
+    if let Some(container) = &container {
+        command.env("CHALKBOOK_VISUAL_WS_ENDPOINT", &container.endpoint);
+    }
     if let Some(project) = project {
         command.args(["--project", project.name()]);
-        // The visual project has no tests until the first @visual one.
-        if matches!(project, Project::Visual) {
-            command.arg("--pass-with-no-tests");
-        }
     }
     if update_snapshots {
         command.arg("--update-snapshots");
@@ -325,6 +366,24 @@ fn npm_install(workspace: &Workspace) -> anyhow::Result<()> {
         return Ok(());
     }
     run(Command::new("npm").arg("ci").current_dir(e2e))
+}
+
+/// The e2e tests' frozen "now", 2026-01-05T09:00:00Z (`FROZEN_NOW` in
+/// `e2e/fixtures.ts`).
+const FROZEN_NOW: &str = "1767603600000";
+
+fn dev(workspace: &Workspace) -> anyhow::Result<()> {
+    let chalkbook = build_chalkbook(workspace)?;
+    let dir = workspace.target.join("dev");
+    std::fs::create_dir_all(&dir)?;
+    let database = dir.join(format!("{}.db", std::process::id()));
+    eprintln!(
+        "==> serving {} with the clock frozen at {FROZEN_NOW}; the URL follows. Ctrl-C stops it.",
+        database.display()
+    );
+    run(Command::new(chalkbook)
+        .args(["serve", "--port", "0", "--frozen-clock", FROZEN_NOW])
+        .env("DATABASE_PATH", &database))
 }
 
 /// Builds the `chalkbook` binary Playwright runs and bundles its assets next to it.

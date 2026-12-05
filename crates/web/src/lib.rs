@@ -6,6 +6,7 @@ use domain::clock::Clock;
 use topcoat::{
     asset::{AssetBundle, RouterBuilderAssetExt},
     context::{Cx, context},
+    font::RouterBuilderFontExt as _,
     router::Router,
 };
 
@@ -15,10 +16,21 @@ use fixtures as _;
 
 mod app;
 pub mod cli;
+#[cfg(feature = "test-support")]
+mod playground;
 
 /// Builds the app's router around an open, migrated database.
 pub fn router(pool: db::Pool, clock: Clock, assets: AssetBundle) -> Router {
-    app::routes().with(pool).with(clock).assets(assets).build()
+    let routes = app::routes()
+        .with(pool)
+        .with(clock)
+        .assets(assets)
+        .font(ui::font::GEIST);
+    #[cfg(feature = "test-support")]
+    let routes = routes
+        .page(playground::index)
+        .page(playground::example_page);
+    routes.build()
 }
 
 /// The database pool every request shares.

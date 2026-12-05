@@ -6,7 +6,7 @@ use topcoat::{
     router::{RouterBuilder, Slot, layout, module_router, page},
     view::{View, view},
 };
-use ui::document::document;
+use ui::{document::document, layout::screen::screen};
 
 mod healthz;
 
@@ -25,8 +25,6 @@ async fn root_layout(cx: &Cx, slot: Slot<'_>) -> Result<impl View> {
 #[page]
 async fn home(cx: &Cx) -> Result<impl View> {
     Ok(view! {
-        <main>
-            <h1>"Chalkbook"</h1>
-        </main>
+        screen(title: "Chalkbook")
     })
 }
