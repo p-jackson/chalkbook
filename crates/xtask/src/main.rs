@@ -11,8 +11,9 @@
 )]
 
 use std::{
+    io::{BufRead as _, BufReader, Write as _},
     path::{Path, PathBuf},
-    process::Command,
+    process::{Command, Stdio},
 };
 
 use anyhow::{Context as _, bail, ensure};
@@ -52,8 +53,17 @@ enum Task {
     },
     /// Serve chalkbook (with `test-support`) on a free port over a fresh
     /// database in `target/dev/`, with the clock frozen like the e2e tests'.
-    /// For clicking through by hand or with the Playwright MCP.
-    Dev,
+    /// For clicking through by hand or with the Playwright MCP. Prints the URL
+    /// as JSON on stdout once it's listening; the server's log goes to stderr.
+    Dev {
+        /// Load this named fixture first (`chalkbook fixtures list`), and print
+        /// its user's email and password and its handle with the URL.
+        #[arg(long)]
+        fixture: Option<String>,
+        /// The fixture's user, whose email is `<user>@example.test`.
+        #[arg(long, default_value = "dev", requires = "fixture")]
+        user: String,
+    },
     /// The `@visual` baselines changed since the merge-base with the PR's base
     /// branch, as before/after pairs in `target/pr-shots/`, with the Screenshots
     /// markdown and `gh --attach` arguments. Checks nothing.
@@ -147,7 +157,7 @@ fn main() -> anyhow::Result<()> {
             update_snapshots,
             playwright_args,
         } => e2e(&workspace, project, update_snapshots, &playwright_args),
-        Task::Dev => dev(&workspace),
+        Task::Dev { fixture, user } => dev(&workspace, fixture.as_deref(), &user),
         Task::PrShots { base } => pr_shots::run(&workspace.root, &workspace.target, &base),
     }
 }
@@ -368,22 +378,87 @@ fn npm_install(workspace: &Workspace) -> anyhow::Result<()> {
     run(Command::new("npm").arg("ci").current_dir(e2e))
 }
 
-/// The e2e tests' frozen "now", 2026-01-05T09:00:00Z (`FROZEN_NOW` in
-/// `e2e/fixtures.ts`).
+/// The e2e tests' frozen "now", 2026-01-05T09:00:00Z: `fixtures::NOW`, and
+/// `FROZEN_NOW` in `e2e/fixtures.ts`.
 const FROZEN_NOW: &str = "1767603600000";
 
-fn dev(workspace: &Workspace) -> anyhow::Result<()> {
+fn dev(workspace: &Workspace, fixture: Option<&str>, user: &str) -> anyhow::Result<()> {
     let chalkbook = build_chalkbook(workspace)?;
     let dir = workspace.target.join("dev");
     std::fs::create_dir_all(&dir)?;
-    let database = dir.join(format!("{}.db", std::process::id()));
+    let database = dir.join(format!("{}.db", random_name()));
+
+    let handle = match fixture {
+        Some(name) => {
+            let output = Command::new(&chalkbook)
+                .args(["fixtures", "load", name, "--user", user, "--db"])
+                .arg(&database)
+                .stderr(Stdio::inherit())
+                .output()
+                .context("couldn't run `chalkbook fixtures load`")?;
+            ensure!(
+                output.status.success(),
+                "`chalkbook fixtures load {name}` failed"
+            );
+            Some(serde_json::from_slice::<serde_json::Value>(&output.stdout)?)
+        }
+        None => None,
+    };
+
     eprintln!(
-        "==> serving {} with the clock frozen at {FROZEN_NOW}; the URL follows. Ctrl-C stops it.",
+        "==> serving {} with the clock frozen at {FROZEN_NOW}. Ctrl-C stops it.",
         database.display()
     );
-    run(Command::new(chalkbook)
+    let mut server = Command::new(chalkbook)
         .args(["serve", "--port", "0", "--frozen-clock", FROZEN_NOW])
-        .env("DATABASE_PATH", &database))
+        .env("DATABASE_PATH", &database)
+        .env("NO_COLOR", "1")
+        .stdout(Stdio::piped())
+        .spawn()
+        .context("couldn't start `chalkbook serve`")?;
+    let log = server
+        .stdout
+        .take()
+        .context("no stdout from `chalkbook serve`")?;
+
+    // Pass the log through to stderr, and print the JSON once the URL is in it.
+    let mut announced = false;
+    for line in BufReader::new(log).lines() {
+        let line = line?;
+        eprintln!("{line}");
+        if !announced && let Some(url) = listening_url(&line) {
+            announced = true;
+            let user = |field: &str| handle.as_ref()?.pointer(&format!("/user/{field}")).cloned();
+            let summary = serde_json::json!({
+                "url": url,
+                "database": database,
+                "email": user("email"),
+                "password": user("password"),
+                "handle": handle,
+            });
+            let mut stdout = std::io::stdout().lock();
+            writeln!(stdout, "{summary}")?;
+            stdout.flush()?;
+        }
+    }
+    let status = server.wait()?;
+    ensure!(status.success(), "`chalkbook serve` exited with {status}");
+    Ok(())
+}
+
+/// The URL in the server's "listening on http://…" log line.
+fn listening_url(line: &str) -> Option<&str> {
+    let (_, rest) = line.split_once("listening on ")?;
+    rest.split_whitespace()
+        .next()
+        .filter(|url| url.starts_with("http://"))
+}
+
+/// A name no other dev database has: random, from the standard library's
+/// randomly seeded hasher.
+fn random_name() -> String {
+    use std::hash::{BuildHasher as _, RandomState};
+    format!("{:016x}", RandomState::new().hash_one(std::process::id()))
 }
 
 /// Builds the `chalkbook` binary Playwright runs and bundles its assets next to it.

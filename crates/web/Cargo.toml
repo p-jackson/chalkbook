@@ -14,23 +14,32 @@ path = "src/main.rs"
 [features]
 default = []
 # Test and agent tooling, never in the production build: fixtures, the
-# `fixtures` subcommand, `/_playground` and `--frozen-clock`.
+# `fixtures` subcommand, `/_playground`, `--frozen-clock`, the cheapest Argon2
+# parameters for new password hashes, and a plain `session` cookie in place of
+# `__Host-session`, which WebKit drops on http://localhost.
 test-support = ["dep:fixtures"]
 
 [dependencies]
 anyhow.workspace = true
+argon2.workspace = true
 clap.workspace = true
 db.workspace = true
 domain.workspace = true
 fixtures = { workspace = true, optional = true }
+getrandom.workspace = true
+serde.workspace = true
+serde_json.workspace = true
 tokio.workspace = true
-topcoat = { workspace = true, features = ["router", "view", "asset", "font", "serve", "discover", "compression", "runtime"] }
+topcoat = { workspace = true, features = ["router", "view", "asset", "font", "serve", "discover", "compression", "cookie", "session", "runtime"] }
 tracing.workspace = true
 tracing-subscriber.workspace = true
 ui.workspace = true
 
 [dev-dependencies]
+# Tests seed through fixtures in every build, including the production one.
+fixtures.workspace = true
 scraper.workspace = true
+sqlx.workspace = true
 tempfile.workspace = true
 topcoat-asset = { workspace = true, features = ["bundler"] }
 

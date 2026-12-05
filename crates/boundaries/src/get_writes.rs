@@ -10,6 +10,12 @@
 //!   `#[layout]`s, which wrap GET pages. "Reaches" follows calls through `web`'s
 //!   own functions and components by name, including calls inside `view!`.
 //!   Matching by name can only over-report, never miss a call.
+//!
+//! One write is allowed on GET: `extend_login`, which `require_user` calls to
+//! push the requester's own Login forward at most once a day (Auth and sign-up,
+//! #14). A forged request can only make a victim's Login last longer, which
+//! gains an attacker nothing. Calls are not followed into it; anything else
+//! reaching `write_tx` is still reported.
 
 use std::collections::{BTreeSet, HashMap, VecDeque};
 
@@ -22,6 +28,10 @@ use crate::{
 };
 
 const WRITE_TX: &str = "write_tx";
+
+/// `web` functions a GET handler may reach although they write. See the module
+/// docs for why each is safe.
+const ALLOWED_ON_GET: [&str; 1] = ["extend_login"];
 
 // ---------------------------------------------------------------------------
 // web: GET handlers never reach write_tx
@@ -82,6 +92,9 @@ fn path_to_write(
         let current = chain.last()?;
         let callees = by_name.get(current.as_str()).into_iter().flatten();
         for callee_name in callees.flat_map(|function| &function.calls) {
+            if ALLOWED_ON_GET.contains(&callee_name.as_str()) {
+                continue;
+            }
             let mut next = chain.clone();
             next.push(callee_name.clone());
             if callee_name == WRITE_TX {
@@ -442,6 +455,71 @@ async fn save_set(cx: &Cx) -> Result<()> {
         assert_eq!(
             problems(&[("crates/web/src/app.rs", app)]),
             Vec::<String>::new()
+        );
+    }
+
+    #[test]
+    fn extending_the_requesters_login_is_allowed_on_get() {
+        let app = r"
+#[page]
+async fn home(cx: &Cx) -> Result<impl View> {
+    let user = require_user(cx).await?;
+    Ok(view! {})
+}";
+        let auth = r"
+pub(crate) async fn require_user(cx: &Cx) -> Result<UserId, AuthError> {
+    current_user(cx).await
+}
+
+async fn current_user(cx: &Cx) -> Result<Option<UserId>> {
+    extend_login(cx).await?;
+    Ok(None)
+}
+
+async fn extend_login(cx: &Cx) -> Result<()> {
+    let mut tx = db::write_tx(pool(cx)).await?;
+    Ok(())
+}";
+        assert_eq!(
+            problems(&[
+                ("crates/web/src/app.rs", app),
+                ("crates/web/src/auth.rs", auth),
+            ]),
+            Vec::<String>::new()
+        );
+    }
+
+    #[test]
+    fn other_writes_beside_the_allowed_one_are_still_reported() {
+        let app = r"
+#[page]
+async fn home(cx: &Cx) -> Result<impl View> {
+    let user = require_user(cx).await?;
+    Ok(view! {})
+}";
+        let auth = r"
+pub(crate) async fn require_user(cx: &Cx) -> Result<UserId, AuthError> {
+    extend_login(cx).await?;
+    touch_last_seen(cx).await
+}
+
+async fn extend_login(cx: &Cx) -> Result<()> {
+    db::write_tx(pool(cx)).await?;
+    Ok(())
+}
+
+async fn touch_last_seen(cx: &Cx) -> Result<()> {
+    db::write_tx(pool(cx)).await?;
+    Ok(())
+}";
+        assert_eq!(
+            problems(&[
+                ("crates/web/src/app.rs", app),
+                ("crates/web/src/auth.rs", auth),
+            ]),
+            [
+                "crates/web/src/app.rs:3: GET handler `home` can write to the database: home → require_user → touch_last_seen → write_tx"
+            ]
         );
     }
 

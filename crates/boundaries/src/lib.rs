@@ -42,8 +42,8 @@ pub enum Rule {
     RuntimeEndpointGuard,
     /// `ui` uses `domain::model` and nothing else from `domain`.
     UiImportsOnlyModel,
-    /// No GET handler reaches `db::write_tx`, and every `db` function that
-    /// writes takes a `WriteTx`.
+    /// No GET handler reaches `db::write_tx` (except to extend the requester's
+    /// own Login), and every `db` function that writes takes a `WriteTx`.
     NoWritesOnGet,
     /// A file the checker couldn't read or parse, so couldn't check.
     Unreadable,

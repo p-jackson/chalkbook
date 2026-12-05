@@ -62,13 +62,21 @@ Every `ui` component's named examples render at `/_playground` in builds with th
 DATABASE_PATH=chalkbook.db target/debug/chalkbook serve
 ```
 
+Sign-up needs an invite. The admin makes them, and each code works once within 14 days:
+
+```sh
+DATABASE_PATH=chalkbook.db target/debug/chalkbook invite create --count 3
+```
+
+It prints each code with its `/signup?invite=CODE` link. There's no password reset: the login page tells people to contact the admin.
+
 To click through it, by hand or with the Playwright MCP that `.mcp.json` configures (WebKit at iPhone 15):
 
 ```sh
-cargo xtask dev
+cargo xtask dev --fixture invites
 ```
 
-This builds with `test-support`, then serves a fresh database in `target/dev/` on a free port with a frozen clock, and logs the URL. `--fixture <name>`, for a seeded database, arrives with [sign-up and login](https://github.com/p-jackson/chalkbook/issues/26).
+This builds with `test-support`, loads the named fixture into a fresh database in `target/dev/` under the user `dev`, and serves it on a free port with a frozen clock. Once it's listening it prints the URL, the user's email and password, and the fixture's handle as JSON on stdout. `chalkbook fixtures list` shows the fixtures; without `--fixture` the database starts empty.
 
 ## Layout
 
@@ -78,7 +86,7 @@ This builds with `test-support`, then serves a fresh database in `target/dev/` o
 | `crates/db` | Migrations and every sqlx query, grouped by aggregate and scoped by user. |
 | `crates/ui` | Every component and all styling: the Tailwind theme, the self-hosted font, the document shell, the layout primitives and each component's named examples. |
 | `crates/web` | Pages, routes, shards, procedures, auth, `/_playground` (with `test-support`), and the `chalkbook` binary. No styling. |
-| `crates/fixtures` | Named seed states shared by Rust tests, Playwright and agents. |
+| `crates/fixtures` | Named seed states shared by Rust tests, Playwright and agents: `chalkbook fixtures load <name> --db <file> --user <name>` prints a handle as JSON. |
 | `crates/boundaries` | A `syn` test enforcing the rules the compiler can't check. |
 | `crates/xtask` | The task runner. |
 | `e2e/` | Playwright tests: WebKit at iPhone 15 size, and the visual baselines. The only Node package. |

@@ -1,10 +1,12 @@
-import { expect, test } from "../fixtures.ts";
+import { expect, fontsLoaded, logIn, test } from "../fixtures.ts";
 
-test("the home page shows the app's name", async ({ page }) => {
-  await page.goto("/");
+test("home shows who's logged in", async ({ page, fixture }) => {
+  const handle = await fixture("user");
+  await logIn(page, handle);
 
   await expect(page).toHaveTitle("Chalkbook");
   await expect(page.getByRole("heading", { level: 1, name: "Chalkbook" })).toBeVisible();
+  await expect(page.getByText(`Logged in as ${handle.user.email}`)).toBeVisible();
 });
 
 test("healthz reports the database is up", async ({ request }) => {
@@ -14,11 +16,9 @@ test("healthz reports the database is up", async ({ request }) => {
   expect(await response.text()).toBe("ok");
 });
 
-test("the home page's layout", { tag: "@visual" }, async ({ page }) => {
-  await page.goto("/");
-  await page.evaluate(async () => {
-    await document.fonts.ready;
-  });
+test("the home page's layout", { tag: "@visual" }, async ({ page, fixture }) => {
+  await logIn(page, await fixture("user", { user: "jo" }));
+  await fontsLoaded(page);
 
   await expect(page).toHaveScreenshot("home.png");
 });

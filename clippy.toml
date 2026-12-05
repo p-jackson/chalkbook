@@ -4,6 +4,7 @@ allow-panic-in-tests = true
 allow-indexing-slicing-in-tests = true
 allow-print-in-tests = true
 allow-dbg-in-tests = true
+doc-valid-idents = ["WebKit", ".."]
 
 disallowed-methods = [
     { path = "std::time::SystemTime::now", reason = "read the time from the injected `domain::clock::Clock` so tests can freeze it" },
