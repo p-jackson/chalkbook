@@ -645,7 +645,9 @@ function renderDrawer() {
   d.innerHTML = `<div><b>PROTOTYPE state</b> · seed scenario:</div><div style="margin:6px 0 10px">${Object.keys(SEEDS).map(k => `<button class="${state.seed === k ? 'on' : ''}" data-action="seed" data-k="${k}">${k}</button>`).join('')}</div><pre>${esc(json)}</pre>`;
 }
 function setVariant(v) {
-  state.variant = v; const u = new URL(location); u.searchParams.set('variant', v); history.replaceState(null, '', u); render();
+  state.variant = v;
+  try { const u = new URL(location); u.searchParams.set('variant', v); history.replaceState(null, '', u); } catch (e) { /* hosted copy: no URL access */ }
+  render();
 }
 let toastT;
 function toast(msg) { state.toast = msg; clearTimeout(toastT); toastT = setTimeout(() => { state.toast = null; renderOverlay(); }, 3200); }
