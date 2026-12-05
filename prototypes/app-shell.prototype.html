@@ -19,6 +19,8 @@
      every page has "‹ Home". Logging is full-screen focus. Unfinished Session = banner on every page.
   C  Session-first + menu: "/" is always today's Session (or the start screen). Everything else is
      behind ☰. Unfinished Session = a "● 0:42" pill in the header.
+  D  A with the controls at the bottom for reach: a floating translucent ("liquid glass") tab bar,
+     a round glass back button bottom-left on drill-down pages, and Finish floating above the tabs.
   Page bodies are shared (and simplified from the #11 and #17 prototypes); only the shell differs.
   Every screen is a real URL (shown in the fake address bar); "‹ Parent" links are up-links, the
   address-bar ‹ is the browser's back. Everything is in memory: reload resets it.
@@ -112,6 +114,21 @@
   .minibar .d.idle { background:#aaa; }
   .minibar .m { flex:1; min-width:0; font-size:13px; } .minibar .m b { font-weight:650; }
   .minibar .go { color:#ffb37a; font-weight:650; font-size:14px; }
+  /* D: floating glass (approximates iOS 26 liquid glass with backdrop-filter) */
+  nav.tabs.glass { left:14px; right:14px; bottom:22px; height:62px; border-radius:31px; padding:0 4px; align-items:center;
+    background:rgba(255,255,255,.55); -webkit-backdrop-filter:blur(18px) saturate(180%); backdrop-filter:blur(18px) saturate(180%);
+    border:1px solid rgba(255,255,255,.7); box-shadow:0 8px 28px rgba(0,0,0,.16), inset 0 1px 0 rgba(255,255,255,.8); }
+  nav.tabs.glass.shift { left:82px; }
+  nav.tabs.glass a { padding-top:0; font-size:10px; border-radius:26px; height:54px; display:flex; flex-direction:column; justify-content:center; }
+  nav.tabs.glass a.on { background:rgba(10,102,216,.12); }
+  nav.tabs.glass a .i { font-size:19px; line-height:22px; }
+  nav.tabs.glass a .dot { top:7px; }
+  .glass-back { position:absolute; left:14px; bottom:22px; width:62px; height:62px; border-radius:50%; z-index:6; display:flex; align-items:center; justify-content:center; font-size:30px; color:var(--blue); cursor:pointer; padding-bottom:3px;
+    background:rgba(255,255,255,.55); -webkit-backdrop-filter:blur(18px) saturate(180%); backdrop-filter:blur(18px) saturate(180%);
+    border:1px solid rgba(255,255,255,.7); box-shadow:0 8px 28px rgba(0,0,0,.16), inset 0 1px 0 rgba(255,255,255,.8); }
+  .minibar.glass-dark { bottom:94px; left:14px; right:14px; border-radius:22px; background:rgba(28,28,30,.62); -webkit-backdrop-filter:blur(18px) saturate(160%); backdrop-filter:blur(18px) saturate(160%); border:1px solid rgba(255,255,255,.12); }
+  .glass-action { position:absolute; left:50%; transform:translateX(-50%); bottom:96px; z-index:6; padding:12px 26px; border-radius:24px; font-weight:650; color:#fff; cursor:pointer;
+    background:rgba(232,89,12,.78); -webkit-backdrop-filter:blur(18px) saturate(180%); backdrop-filter:blur(18px) saturate(180%); border:1px solid rgba(255,255,255,.35); box-shadow:0 8px 24px rgba(232,89,12,.3); }
   /* B: banner */
   .banner { position:sticky; top:48px; z-index:4; display:flex; align-items:center; gap:8px; background:var(--live); color:#fff; padding:8px 14px; font-size:13px; cursor:pointer; }
   .banner.idle { background:#6b6b70; }
@@ -149,10 +166,12 @@
 </div>
 <script>
 // ---------- variants ----------
-const VARIANTS = { A: 'Tab bar', B: 'Home screen', C: 'Session-first + menu' };
+const VARIANTS = { A: 'Tab bar', B: 'Home screen', C: 'Session-first + menu', D: 'A + floating glass' };
+const isA = () => variant === 'A' || variant === 'D';
 const DESCR = {
   A: 'Tabs: Today · Sessions · Workouts · Progress, visible everywhere incl. logging.\nAccount behind the avatar on each tab root. Exercises live inside Progress\n(no separate list). Unfinished Session: mini-bar above the tabs + dot on Today.\n"/" = the unfinished Session (redirect) or the start screen.',
   B: 'A hub page at "/" with a big Start/Continue card and rows for Sessions,\nWorkouts, Progress, Exercises, Account. No persistent nav: every page has\n"‹ Home" (or its parent). Logging is full-screen. Unfinished Session: banner\nunder the header on every page except Home and the Session itself.',
+  D: 'Variant A with the controls moved to the bottom, for reach: a floating, translucent\n(liquid-glass-like) tab bar; on drill-down pages a round glass back button at the\nbottom left instead of "‹ Parent" at the top; on the Session, Finish floats above\nthe tabs where the mini-bar sits elsewhere.',
   C: '"/" is always today: the unfinished Session (redirect) or the start screen.\nEverything else is behind ☰ (Sessions, Workouts, Progress, Exercises,\nAccount). Unfinished Session: a "● 0:42" pill in every header.',
 };
 const KEYS = Object.keys(VARIANTS);
@@ -382,14 +401,14 @@ function progressPage() {
   const inW = ([a, b]) => finished().filter(s => s.date >= a && s.date <= b);
   const sets = weeks.map(w => inW(w).reduce((n, s) => n + setsAll(s), 0)), time = weeks.map(w => inW(w).reduce((n, s) => n + mins(s.end) - mins(s.start), 0) / 60);
   const labels = weeks.map(w => fmtDate(w[1]).slice(4));
-  const exs = Object.keys(EX).map(id => ({ id, h: exHistory(id) })).filter(x => variant === 'A' || x.h.length);
+  const exs = Object.keys(EX).map(id => ({ id, h: exHistory(id) })).filter(x => isA() || x.h.length);
   exs.sort((a, b) => (b.h[0] ? b.h[0].s.date : '') < (a.h[0] ? a.h[0].s.date : '') ? -1 : 1);
   return `<div class="group-label">Workload · last 12 weeks</div>
     <div class="chart"><div class="ttl">Sets per week <span>· this week ${sets[11]}</span></div>${bars(sets, labels, 'sets', '#0a66d8')}</div>
     <div class="chart" style="margin-top:10px"><div class="ttl">Time per week <span>· this week ${time[11].toFixed(1)} h</span></div>${bars(time, labels, 'h', '#1f8a4c')}</div>
-    <div class="group-label">Exercises</div><div class="list">${exs.map(x => row('/exercises/' + x.id + (variant === 'A' ? '' : '?back=%2Fprogress'), EX[x.id].name, x.h[0] ? `Last ${fmtDate(x.h[0].s.date)}` : 'No Sessions yet')).join('')}
-    ${variant === 'A' ? '<div class="row add" data-act="stub:New Exercise: name + Load Step">+ New Exercise</div>' : ''}</div>
-    ${variant === 'A' ? '<p class="muted">In this variant the Progress list is also where Exercises are managed: it includes ones with no history, and each Exercise page holds its settings.</p>' : ''}`;
+    <div class="group-label">Exercises</div><div class="list">${exs.map(x => row('/exercises/' + x.id + (isA() ? '' : '?back=%2Fprogress'), EX[x.id].name, x.h[0] ? `Last ${fmtDate(x.h[0].s.date)}` : 'No Sessions yet')).join('')}
+    ${isA() ? '<div class="row add" data-act="stub:New Exercise: name + Load Step">+ New Exercise</div>' : ''}</div>
+    ${isA() ? '<p class="muted">In this variant the Progress list is also where Exercises are managed: it includes ones with no history, and each Exercise page holds its settings.</p>' : ''}`;
 }
 function exercisesList() {
   const ids = Object.keys(EX).sort((a, b) => EX[a].name < EX[b].name ? -1 : 1);
@@ -459,10 +478,10 @@ function resolve(path, depth = 0) {
   }
   if (seg[0] === 'progress') return top({ title:'Progress', body: progressPage });
   if (seg[0] === 'exercises') {
-    if (!seg[1]) return V === 'A' ? { redirect:'/progress' } : top({ title:'Exercises', body: exercisesList });
-    return { title: EX[seg[1]].name, parent: up(V === 'A' ? { path:'/progress', label:'Progress' } : { path:'/exercises', label:'Exercises' }), body: () => exercisePage(seg[1]) };
+    if (!seg[1]) return isA() ? { redirect:'/progress' } : top({ title:'Exercises', body: exercisesList });
+    return { title: EX[seg[1]].name, parent: up(isA() ? { path:'/progress', label:'Progress' } : { path:'/exercises', label:'Exercises' }), body: () => exercisePage(seg[1]) };
   }
-  if (seg[0] === 'account') return V === 'A' ? { title:'Account', parent: up({ path:'/', label:'Today' }), body: accountPage } : top({ title:'Account', body: accountPage });
+  if (seg[0] === 'account') return isA() ? { title:'Account', parent: up({ path:'/', label:'Today' }), body: accountPage } : top({ title:'Account', body: accountPage });
   if (seg[0] === 'login') return { title:'Log in', login:true, body: () => `<div class="card"><h2>Chalkbook</h2><p class="dim small">Logged out. Logging in lands on <code>/</code>.</p>${act('login', 'Log in', 'btn')}</div>` };
   return { redirect:'/' };
 }
@@ -471,15 +490,15 @@ function resolve(path, depth = 0) {
 function liveLabel(un) { return un.state === 'live' ? `${elapsed(un)}` : 'not started'; }
 function header(r) {
   const V = variant, un = unfinished();
-  const left = r.parent ? go(r.parent.path, '‹ ' + esc(r.parent.label), 'up') : '';
+  const left = r.parent && V !== 'D' ? go(r.parent.path, '‹ ' + esc(r.parent.label), 'up') : '';
   let right = '';
-  if (V === 'A' && r.root && !r.session) right = go('/account', '<span class="avatar">P</span>');
+  if (isA() && r.root && !r.session) right = go('/account', '<span class="avatar">P</span>');
   if ((V === 'A' || V === 'B') && r.session && r.session.state !== 'created') right = act('finish', 'Finish', 'up');
   if (V === 'C') {
     if (un && !(r.session && r.session.id === un.id)) right += go('/sessions/' + un.id, `● ${liveLabel(un)}`, 'pill-live' + (un.state === 'live' ? '' : ' idle'));
     right += act('menu', '☰', 'burger');
   }
-  if (V === 'A' && r.root && !r.session) return `<header class="big"><div><h1>${esc(r.title)}</h1>${r.title === 'Today' ? `<div class="sub">${fmtDate(TODAY)}</div>` : ''}</div>${right}</header>`;
+  if (isA() && r.root && !r.session) return `<header class="big"><div><h1>${esc(r.title)}</h1>${r.title === 'Today' ? `<div class="sub">${fmtDate(TODAY)}</div>` : ''}</div>${right}</header>`;
   if (V === 'B' && r.home) return `<header class="big"><div><h1>Chalkbook</h1><div class="sub">${fmtDate(TODAY)}</div></div></header>`;
   return `<header class="top"><div class="l">${left}</div><h1>${esc(r.title)}</h1><div class="r">${right}</div></header>`;
 }
@@ -493,7 +512,15 @@ function tabFor(path, r) {
 function chrome(path, r) {
   const V = variant, un = unfinished(), onIt = r.session && un && r.session.id === un.id;
   if (r.login) return '';
-  if (V === 'A') {
+  if (V === 'D') {
+    const cur = tabFor(path, r), t = (k, p, i, l) => `<a class="${cur === k ? 'on' : ''}" data-go="${p}"><span class="i">${i}</span>${l}${k === 'today' && un ? '<span class="dot"></span>' : ''}</a>`;
+    const back = r.parent ? `<a class="glass-back" data-go="${esc(r.parent.path)}" title="${esc(r.parent.label)}">‹</a>` : '';
+    let above = '';
+    if (un && !onIt) above = `<div class="minibar glass-dark ${back ? 'shift' : ''}" data-go="/sessions/${un.id}"><span class="d ${un.state === 'live' ? '' : 'idle'}"></span><div class="m"><b>${esc(un.name)}</b> · ${un.state === 'live' ? `${elapsed(un)} · ${setsDone(un)}/${setsAll(un)} sets` : 'not started'}</div><span class="go">Resume</span></div>`;
+    else if (onIt && un.state !== 'created') above = `<div class="glass-action" data-act="finish">Finish Session</div>`;
+    return above + back + `<nav class="tabs glass ${back ? 'shift' : ''}">${t('today', '/', '●', 'Today')}${t('sessions', '/sessions', '≡', 'Sessions')}${t('workouts', '/workouts', '▤', 'Workouts')}${t('progress', '/progress', '▲', 'Progress')}</nav>`;
+  }
+  if (isA()) {
     const cur = tabFor(path, r), t = (k, p, i, l) => `<a class="${cur === k ? 'on' : ''}" data-go="${p}"><span class="i">${i}</span>${l}${k === 'today' && un ? '<span class="dot"></span>' : ''}</a>`;
     return (un && !onIt ? `<div class="minibar" data-go="/sessions/${un.id}"><span class="d ${un.state === 'live' ? '' : 'idle'}"></span><div class="m"><b>${esc(un.name)}</b> · ${un.state === 'live' ? `${elapsed(un)} · ${setsDone(un)}/${setsAll(un)} sets` : 'not started'}</div><span class="go">Resume</span></div>` : '')
       + `<nav class="tabs">${t('today', '/', '●', 'Today')}${t('sessions', '/sessions', '≡', 'Sessions')}${t('workouts', '/workouts', '▤', 'Workouts')}${t('progress', '/progress', '▲', 'Progress')}</nav>`;
@@ -522,7 +549,7 @@ function render() {
   document.getElementById('urlbar').innerHTML = `<button data-act="back" ${S.hi ? '' : 'disabled'} title="Browser back (Safari ‹ / edge swipe)">‹</button><button data-act="fwd" ${S.hi < S.hist.length - 1 ? '' : 'disabled'} title="Browser forward">›</button><span class="u">chalkbook.fly.dev${esc(path)}</span>`;
   const scr = document.getElementById('screen');
   scr.innerHTML = header(r) + banner(r) + r.body();
-  scr.style.paddingBottom = variant === 'A' ? '170px' : '40px';
+  scr.style.paddingBottom = isA() ? '170px' : '40px';
   document.getElementById('chrome').innerHTML = chrome(path, r);
   document.getElementById('sheet-root').innerHTML = S.menu ? menuSheet(path) : '';
   document.getElementById('sw-label').textContent = `${variant} (${VARIANTS[variant]})`;
