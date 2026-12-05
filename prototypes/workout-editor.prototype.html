@@ -1,0 +1,676 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>PROTOTYPE · Workout editor</title>
+<!--
+  PROTOTYPE: throwaway. Lives on the prototype/workout-editor branch only, never main.
+  Question (issue #17 "Prototype: creating and editing a Workout"): how are Workouts created
+  and changed on an iPhone? Three structurally different editors, switchable via ?variant=A|B|C
+  and the floating bar (or ← →):
+    A  One-page form: the whole Workout as one form, compact set rows, explicit Save.
+    B  Drill-down lists: iOS-settings style, Workout → Exercise → Set screens, big pickers, autosave.
+    C  Shorthand text: one line of notation per exercise ("3x5-8@8, 2xB4-6@8 85%"), parsed live.
+  The Workouts list, archiving and "Save as Workout" are shared by all three.
+  Everything is in memory: reload resets it. Open the file directly; no server needed.
+-->
+<style>
+  :root { --bg:#f2f2f7; --card:#fff; --ink:#111; --dim:#6b6b70; --line:#d8d8dd; --blue:#0a66d8; --red:#d92d20; --extra:#7a4fd6; --ok:#1f8a4c; }
+  * { box-sizing: border-box; }
+  body { margin:0; font:15px/1.35 -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif; color:var(--ink); background:#c9ccd3; }
+  #stage { display:flex; gap:24px; justify-content:center; align-items:flex-start; padding:24px 24px 96px; }
+  #phone { position:relative; width:390px; height:844px; border:10px solid #111; border-radius:48px; overflow:hidden; background:var(--bg); flex:none; }
+  #screen { position:absolute; inset:0; overflow-y:auto; padding-bottom:84px; }
+  #state { width:420px; max-height:844px; overflow:auto; background:#111; color:#cfe3ff; font:11px/1.45 ui-monospace, Menlo, monospace; padding:12px; border-radius:12px; margin:0; white-space:pre; }
+  @media (max-width: 700px) {
+    #stage { padding:0; display:block; }
+    #phone { width:100vw; height:100dvh; border:0; border-radius:0; }
+    #state { position:fixed; inset:0 0 60px 0; width:auto; max-height:none; border-radius:0; z-index:30; }
+  }
+  header.top { position:sticky; top:0; z-index:5; background:rgba(242,242,247,.94); backdrop-filter:blur(8px); display:grid; grid-template-columns:1fr auto 1fr; align-items:center; padding:14px 12px 10px; border-bottom:1px solid var(--line); }
+  header.top h1 { font-size:16px; margin:0; text-align:center; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; max-width:200px; }
+  header.top .l { justify-self:start; } header.top .r { justify-self:end; }
+  .big-title { font-size:30px; font-weight:700; margin:8px 16px 4px; }
+  button { font:inherit; color:var(--blue); background:none; border:0; padding:6px 4px; cursor:pointer; }
+  button:disabled { color:#aaa; }
+  button.strong { font-weight:650; }
+  button.danger { color:var(--red); }
+  button.pill { background:var(--blue); color:#fff; border-radius:10px; padding:10px 14px; font-weight:600; }
+  button.wide { display:block; width:calc(100% - 32px); margin:10px 16px; background:var(--card); border-radius:12px; padding:13px; }
+  .group-label { margin:20px 16px 6px; font-size:12px; text-transform:uppercase; letter-spacing:.04em; color:var(--dim); }
+  .list { background:var(--card); margin:0 16px; border-radius:12px; overflow:hidden; }
+  .row { display:flex; align-items:center; gap:10px; padding:11px 14px; border-top:1px solid var(--line); min-height:46px; cursor:pointer; }
+  .row:first-child { border-top:0; }
+  .row .main { flex:1; min-width:0; }
+  .row .sub { color:var(--dim); font-size:13px; margin-top:2px; }
+  .row .chev::after { content:"›"; color:#b0b0b6; font-size:22px; }
+  .row .val { color:var(--dim); }
+  .row.add { color:var(--blue); }
+  .muted { color:var(--dim); font-size:13px; margin:8px 16px; }
+  .banner { margin:12px 16px 0; padding:10px 12px; border-radius:10px; background:#e7f5ec; color:#14532d; font-size:13px; }
+  .note { margin:12px 16px 0; padding:10px 12px; border-radius:10px; background:#fff6dd; color:#6b4e00; font-size:13px; }
+  nav.tabs { position:absolute; left:0; right:0; bottom:0; height:76px; display:flex; background:rgba(250,250,252,.96); border-top:1px solid var(--line); z-index:6; }
+  nav.tabs button { flex:1; color:var(--dim); font-size:12px; padding-bottom:22px; }
+  nav.tabs button.on { color:var(--blue); font-weight:600; }
+  input, select { font:inherit; font-size:16px; color:var(--ink); }
+  .field { display:flex; align-items:center; gap:10px; padding:10px 14px; border-top:1px solid var(--line); }
+  .field:first-child { border-top:0; }
+  .field label { width:52px; color:var(--dim); font-size:14px; }
+  .field input, .field select { flex:1; border:0; background:none; padding:4px 0; min-width:0; }
+  /* Variant A */
+  .a-card { background:var(--card); margin:12px 16px 0; border-radius:12px; padding:10px 10px 6px; }
+  .a-head { display:flex; gap:4px; align-items:center; }
+  .a-head select { flex:1; font-weight:600; border:0; background:none; padding:4px 2px; min-width:0; }
+  .a-head button { padding:4px 7px; font-size:16px; }
+  .a-set { display:grid; grid-template-columns:14px 62px 1fr 52px 1fr 18px; gap:4px; align-items:center; padding:5px 0; border-top:1px solid #eee; font-size:14px; }
+  .a-set.hdr { color:var(--dim); font-size:11px; text-transform:uppercase; border-top:0; padding-bottom:0; }
+  .a-set input, .a-set select { width:100%; font-size:16px; border:1px solid var(--line); border-radius:7px; padding:5px 4px; background:#fafafa; text-align:center; min-width:0; }
+  .a-set select { padding:5px 0; text-align-last:center; }
+  .a-set .pair { display:flex; align-items:center; gap:2px; }
+  .a-set .pair span { color:var(--dim); font-size:12px; }
+  .a-set .num { color:var(--dim); font-size:12px; text-align:center; }
+  .a-set .fixed { color:var(--dim); text-align:center; font-size:13px; }
+  .a-set button { padding:0; color:#bbb; font-size:16px; }
+  .a-foot { display:flex; justify-content:space-between; padding:6px 2px 2px; }
+  /* Variant B */
+  .seg { display:flex; margin:10px 16px 0; background:#e3e3e8; border-radius:9px; padding:2px; }
+  .seg button { flex:1; color:var(--ink); font-size:13px; border-radius:7px; padding:8px 2px; }
+  .seg button.on { background:#fff; box-shadow:0 1px 3px rgba(0,0,0,.15); font-weight:600; }
+  .stepper { display:flex; align-items:center; gap:4px; }
+  .stepper button { width:40px; height:36px; background:#eef2fb; border-radius:9px; font-size:20px; padding:0; }
+  .stepper .v { width:46px; text-align:center; font-weight:600; font-size:17px; }
+  .stepper .clr { width:auto; background:none; font-size:13px; color:var(--dim); padding:0 4px; }
+  .chips { display:grid; grid-template-columns:repeat(5,1fr); gap:6px; padding:10px 12px; }
+  .chips button { background:#eef2fb; border-radius:9px; padding:10px 0; color:var(--ink); font-weight:500; }
+  .chips button.on { background:var(--blue); color:#fff; }
+  .handle { display:flex; gap:2px; }
+  .handle button { font-size:16px; padding:4px 8px; color:var(--dim); }
+  .del-dot { width:22px; height:22px; border-radius:50%; background:var(--red); color:#fff; font-weight:700; display:inline-flex; align-items:center; justify-content:center; padding:0; font-size:16px; line-height:1; }
+  .typetag { font-size:11px; font-weight:600; padding:2px 6px; border-radius:6px; background:#eef2fb; color:#2a4a85; margin-right:6px; }
+  .typetag.B { background:#fdeee0; color:#8a4b0f; } .typetag.M { background:#efe6fb; color:#5b2ea6; } .typetag.F { background:#e3f1ee; color:#1d5c50; }
+  /* Variant C */
+  .c-card { background:var(--card); margin:10px 16px 0; border-radius:12px; padding:8px 10px 10px; }
+  .c-card input.sh { width:100%; font:16px ui-monospace, Menlo, monospace; border:1px solid var(--line); border-radius:8px; padding:9px 8px; background:#fafafa; margin-top:4px; }
+  .c-card input.sh.bad { border-color:var(--red); background:#fff5f5; }
+  .c-prev { display:flex; flex-wrap:wrap; gap:4px; margin-top:6px; }
+  .c-prev span { font-size:12px; padding:3px 7px; border-radius:7px; background:#eef2fb; color:#2a4a85; }
+  .c-prev span.B { background:#fdeee0; color:#8a4b0f; } .c-prev span.M { background:#efe6fb; color:#5b2ea6; } .c-prev span.F { background:#e3f1ee; color:#1d5c50; }
+  .c-prev span.err { background:#fde4e4; color:var(--red); font-weight:600; }
+  .cheat { margin:10px 16px 0; background:#fff; border-radius:12px; padding:8px 12px; font-size:13px; }
+  .cheat summary { color:var(--blue); cursor:pointer; }
+  .cheat code { white-space:nowrap; font:12px ui-monospace, Menlo, monospace; background:#f1f1f4; padding:1px 4px; border-radius:4px; }
+  .cheat table { border-collapse:collapse; margin-top:6px; } .cheat td { padding:2px 8px 2px 0; vertical-align:top; }
+  #keys { position:absolute; left:0; right:0; bottom:0; z-index:8; display:none; gap:4px; padding:6px; background:#d1d3d9; }
+  #keys.on { display:flex; }
+  #keys button { flex:1; background:#fff; color:var(--ink); border-radius:6px; padding:9px 0; font:600 15px ui-monospace, Menlo, monospace; box-shadow:0 1px 0 #999; }
+  /* Sheets, toast */
+  .sheet-bg { position:absolute; inset:0; background:rgba(0,0,0,.35); z-index:20; display:flex; align-items:flex-end; }
+  .sheet { background:var(--bg); width:100%; max-height:88%; overflow:auto; border-radius:16px 16px 0 0; padding:8px 0 28px; }
+  .sheet h2 { font-size:17px; margin:10px 16px; }
+  .sheet p { margin:8px 16px; font-size:14px; }
+  .sheet .btns { display:flex; gap:10px; margin:16px; } .sheet .btns button { flex:1; }
+  .sheet input.name { width:calc(100% - 32px); margin:4px 16px; padding:11px; border-radius:10px; border:1px solid var(--line); }
+  #toast { position:absolute; left:50%; bottom:96px; transform:translateX(-50%); background:#222; color:#fff; padding:8px 14px; border-radius:18px; font-size:13px; z-index:25; opacity:0; transition:opacity .2s; pointer-events:none; white-space:nowrap; }
+  #toast.on { opacity:.92; }
+  /* Variant switcher: deliberately not part of the design */
+  #switcher { position:fixed; left:50%; bottom:14px; transform:translateX(-50%); z-index:40; display:flex; align-items:center; gap:6px; background:#ff2d87; color:#fff; border-radius:999px; padding:6px 8px; box-shadow:0 6px 20px rgba(0,0,0,.35); font:600 13px system-ui, sans-serif; }
+  #switcher button { color:#fff; font-size:18px; padding:2px 10px; }
+  #switcher .lbl { min-width:180px; text-align:center; }
+  #switcher .st { font-size:12px; border-left:1px solid rgba(255,255,255,.5); padding-left:10px; }
+</style>
+</head>
+<body>
+<div id="stage">
+  <div id="phone"><div id="screen"></div><div id="sheet-root"></div><div id="keys"></div><div id="toast"></div></div>
+  <pre id="state"></pre>
+</div>
+<div id="switcher">
+  <button data-sw="-1" title="Previous variant (←)">‹</button>
+  <span class="lbl" id="sw-label"></span>
+  <button data-sw="1" title="Next variant (→)">›</button>
+  <button class="st" data-sw="state" title="Show/hide state">state</button>
+</div>
+<script>
+// ---------- data ----------
+const VARIANTS = { A: 'One-page form', B: 'Drill-down lists', C: 'Shorthand text' };
+const KEYS = Object.keys(VARIANTS);
+let variant = (new URLSearchParams(location.search).get('variant') || 'A').toUpperCase();
+if (!VARIANTS[variant]) variant = 'A';
+
+let uid = 100; const newId = p => p + (++uid);
+const clone = o => JSON.parse(JSON.stringify(o));
+const RPES = [6, 6.5, 7, 7.5, 8, 8.5, 9, 9.5, 10];
+const TYPE_NAME = { S: 'Straight', B: 'Backoff', M: 'Myo-rep', F: 'To Failure' };
+// Helms et al. 2016 %1RM, reps 1–8 (ADR 0002)
+const HELMS = { 10:[100,95,91,87,85,83,81,79], 9.5:[97,93,89,86,84,82,80,77.5], 9:[95,91,87,85,83,81,79,76], 8.5:[93,89,86,84,82,80,77.5,74.5], 8:[91,87,85,83,81,79,76,73], 7.5:[89,86,84,82,80,77.5,74.5,71.5], 7:[87,85,83,81,79,76,73,70] };
+function e1rm(s) { // s: a Session Set
+  const rpe = s.type === 'F' ? 10 : s.rpe, row = HELMS[rpe];
+  if (s.load == null || !row || !(s.reps >= 1 && s.reps <= 8)) return null;
+  return s.load / (row[s.reps - 1] / 100);
+}
+
+let EX = ['Squat','Paused Squat','Bench Press','Close-Grip Bench','Deadlift','Romanian Deadlift','Overhead Press','Lat Pulldown','Barbell Row','Leg Curl','Leg Extension','Bicep Curl','Triceps Pushdown','Lateral Raise'].map((n, i) => ({ id: 'x' + i, name: n }));
+const exId = n => EX.find(e => e.name === n).id;
+const S = (min, max, rpe = null) => ({ type: 'S', min, max, rpe });
+const B = (min, max, rpe, pct) => ({ type: 'B', min, max, rpe, pct });
+const M = (min, max, rpe, miniReps, miniCount) => ({ type: 'M', min, max, rpe, miniReps, miniCount });
+const F = (min = null, max = null) => ({ type: 'F', min, max });
+const pe = (name, sets) => ({ id: newId('pe'), exerciseId: exId(name), sets });
+const times = (n, f) => Array.from({ length: n }, f);
+
+let workouts = [
+  { id: 'w1', name: 'Powerlifting Day 1', next: 'w2', archived: false, exercises: [
+    pe('Squat', [S(1, 3, 8), B(4, 6, 8, 85), B(4, 6, 8, 85), B(4, 6, 8, 85)]),
+    pe('Bench Press', times(3, () => S(3, 5, 8))),
+    pe('Lat Pulldown', [M(12, 15, 9, 5, 4)]) ] },
+  { id: 'w2', name: 'Powerlifting Day 2', next: 'w1', archived: false, exercises: [
+    pe('Deadlift', [S(2, 4, 8.5), B(4, 6, 8, 82), B(4, 6, 8, 82)]),
+    pe('Overhead Press', times(3, () => S(6, 8, 8))),
+    pe('Leg Curl', [F(10, 15), F(10, 15)]) ] },
+  { id: 'w3', name: 'Arms', next: 'w3', archived: false, exercises: [
+    pe('Bicep Curl', [S(8, 12, 9), S(8, 12, 9)]),
+    pe('Triceps Pushdown', [M(12, 20, 9, 5, null)]) ] },
+  { id: 'w4', name: 'Old 5×5', next: null, archived: true, exercises: [
+    pe('Squat', times(5, () => S(5, 5))), pe('Barbell Row', times(5, () => S(5, 5))) ] },
+];
+const stub = (date, wid) => ({ id: newId('s'), date, workoutId: wid, stub: true, exercises: [] });
+let sessions = [
+  { id: 's1', date: 'Sat 28 Nov', workoutId: null, exercises: [
+    { exerciseId: exId('Squat'), plannedExerciseId: null, sets: [
+      { type: 'S', load: 140, reps: 3, rpe: 8 }, { type: 'B', load: 120, reps: 6, rpe: 8 }, { type: 'B', load: 120, reps: 5, rpe: 8.5 } ] },
+    { exerciseId: exId('Leg Extension'), plannedExerciseId: null, sets: [
+      { type: 'M', load: 40, reps: 14, rpe: 9, minis: [5, 5, 4] } ] },
+    { exerciseId: exId('Bicep Curl'), plannedExerciseId: null, sets: [
+      { type: 'F', load: 12, reps: 12, partials: 4 } ] } ] },
+  { id: 's2', date: 'Thu 26 Nov', workoutId: 'w2', exercises: [
+    { exerciseId: exId('Deadlift'), plannedExerciseId: workouts[1].exercises[0].id, sets: [
+      { type: 'S', load: 200, reps: 3, rpe: 8.5 }, { type: 'B', load: 180, reps: 5, rpe: 8, pct: 82 }, { type: 'B', load: 180, reps: 5, rpe: 8.5, pct: 82 } ] },
+    { exerciseId: exId('Overhead Press'), plannedExerciseId: workouts[1].exercises[1].id, sets: times(3, () => ({ type: 'S', load: 60, reps: 8, rpe: 8 })) } ] },
+  stub('Tue 24 Nov', 'w1'), stub('Sat 21 Nov', 'w2'), stub('Thu 19 Nov', 'w1'), stub('Tue 17 Nov', 'w1'),
+  stub('Sep 2026', 'w4'), stub('Aug 2026', 'w4'),
+];
+
+// ---------- view state ----------
+let nav = [{ s: 'workouts' }];
+let draft = null, dirty = false;   // A and C edit a draft and Save; B edits in place (autosave)
+let bEdit = false;                 // B's reorder/delete mode
+let flash = null;                  // one-shot banner
+let showState = matchMedia('(min-width: 701px)').matches;
+const here = () => nav[nav.length - 1];
+
+// ---------- helpers ----------
+const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const exName = id => (EX.find(e => e.id === id) || { name: 'Choose exercise…' }).name;
+const wById = id => workouts.find(w => w.id === id);
+const sessionsFor = wid => sessions.filter(s => s.workoutId === wid);
+const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
+function repsTxt(min, max) {
+  if (min == null && max == null) return '';
+  if (min == null) return `≤${max}`;
+  if (max == null || max === min) return `${min}`;
+  return `${min}–${max}`;
+}
+function setSummary(s) {
+  const r = repsTxt(s.min, s.max), rpe = s.rpe != null ? ` @${s.rpe}` : '';
+  switch (s.type) {
+    case 'S': return (r || 'any reps') + rpe;
+    case 'B': return `Backoff ${r || 'any reps'}${rpe}${s.pct != null ? ` · ${s.pct}%` : ''}`;
+    case 'M': return `Myo ${r || '?'}${rpe} + ${s.miniCount ? s.miniCount + '×' : ''}${s.miniReps ?? '?'}`;
+    case 'F': return `To failure${r ? ' ' + r : ''}`;
+  }
+}
+function groupSets(sets) {
+  const out = [];
+  for (const s of sets) {
+    const last = out[out.length - 1];
+    if (last && JSON.stringify(last.s) === JSON.stringify(s)) last.n++; else out.push({ s, n: 1 });
+  }
+  return out;
+}
+const exSummary = sets => sets.length ? groupSets(sets).map(g => (g.n > 1 ? g.n + ' × ' : '') + setSummary(g.s)).join(', ') : 'No sets';
+function nextTxt(w) {
+  if (!w.next) return '';
+  if (w.next === w.id) return '↻ repeats itself';
+  const n = wById(w.next);
+  return '→ ' + (n ? n.name + (n.archived ? ' (archived)' : '') : '?');
+}
+function cleanForType(s) {
+  if (s.type !== 'B') delete s.pct;
+  if (s.type !== 'M') { delete s.miniReps; delete s.miniCount; }
+  if (s.type === 'F') s.rpe = null;
+  for (const k of ['min', 'max', 'rpe', 'pct', 'miniReps', 'miniCount']) if (s[k] === undefined && (k in fieldsFor(s.type))) s[k] = null;
+  return s;
+}
+function fieldsFor(t) {
+  return { S: { min: 1, max: 1, rpe: 1 }, B: { min: 1, max: 1, rpe: 1, pct: 1 }, M: { min: 1, max: 1, rpe: 1, miniReps: 1, miniCount: 1 }, F: { min: 1, max: 1 } }[t];
+}
+const copySet = s => clone(s);
+const blankSet = () => S(null, null, null);
+function toast(msg) { const t = document.getElementById('toast'); t.textContent = msg; t.classList.add('on'); clearTimeout(toast.h); toast.h = setTimeout(() => t.classList.remove('on'), 1600); }
+
+function editing() { // the Workout the editor shows
+  const wid = here().wid;
+  if (variant === 'B') return wById(wid);
+  if (!draft || draft.id !== wid) { draft = clone(wById(wid)); dirty = false; }
+  return draft;
+}
+function commitDraft() { if (draft && dirty) { Object.assign(wById(draft.id), clone(draft)); dirty = false; } }
+function touch() { // after any edit
+  if (variant === 'B') { toast('Saved'); } else { dirty = true; const b = document.getElementById('save'); if (b) b.disabled = false; }
+  renderState();
+}
+function leaveEditor() {
+  if (variant !== 'B' && dirty && !confirm('Discard unsaved changes?')) return false;
+  draft = null; dirty = false; bEdit = false; return true;
+}
+
+// ---------- shared screens ----------
+function tabs(on) {
+  return `<nav class="tabs"><button disabled>Today</button><button class="${on === 'w' ? 'on' : ''}" data-action="tab" data-t="workouts">Workouts</button><button class="${on === 's' ? 'on' : ''}" data-action="tab" data-t="sessions">Sessions</button></nav>`;
+}
+function screenWorkouts() {
+  const active = workouts.filter(w => !w.archived), arch = workouts.filter(w => w.archived);
+  return `<header class="top"><span class="l"></span><h1></h1><button class="r strong" data-action="new-workout">+ New</button></header>
+  <div class="big-title">Workouts</div>
+  ${flashHtml()}
+  <div class="list">${active.map(w => `<div class="row" data-action="open" data-wid="${w.id}"><div class="main"><div>${esc(w.name)}</div><div class="sub">${[nextTxt(w), plural(sessionsFor(w.id).length, 'Session')].filter(Boolean).join(' · ')}</div></div><span class="chev"></span></div>`).join('') || '<div class="row">No Workouts yet</div>'}</div>
+  <div class="group-label">Archived</div>
+  <div class="list">${arch.map(w => `<div class="row" style="cursor:default"><div class="main"><div style="color:var(--dim)">${esc(w.name)}</div><div class="sub">${plural(sessionsFor(w.id).length, 'Session')}</div></div><button data-action="unarchive" data-wid="${w.id}">Unarchive</button></div>`).join('') || '<div class="row">None</div>'}</div>
+  <p class="muted">Archived Workouts keep their Sessions and history but can't be picked for a new Session or as a next Workout.</p>
+  ${tabs('w')}`;
+}
+function screenSessions() {
+  return `<header class="top"><span class="l"></span><h1></h1><span class="r"></span></header>
+  <div class="big-title">Sessions</div>
+  <div class="list">${sessions.map(s => { const w = wById(s.workoutId); return `<div class="row" data-action="open-session" data-sid="${s.id}"><div class="main"><div>${esc(s.date)}</div><div class="sub">${w ? esc(w.name) + (w.archived ? ' (archived)' : '') : 'Ad hoc'} · ${s.stub ? 'details omitted in prototype' : plural(s.exercises.length, 'exercise')}</div></div><span class="chev"></span></div>`; }).join('')}</div>
+  <p class="muted">All finished. Open one to try “Save as Workout”.</p>
+  ${tabs('s')}`;
+}
+function actualTxt(s) {
+  const L = s.load != null ? `${s.load} kg × ` : '';
+  switch (s.type) {
+    case 'S': return `${L}${s.reps}${s.rpe != null ? ' @' + s.rpe : ''}`;
+    case 'B': return `${L}${s.reps}${s.rpe != null ? ' @' + s.rpe : ''} <span class="typetag B">Backoff${s.pct != null ? ' ' + s.pct + '%' : ''}</span>`;
+    case 'M': return `${L}${s.reps}${s.rpe != null ? ' @' + s.rpe : ''} + ${s.minis.join(', ')} <span class="typetag M">Myo-rep</span>`;
+    case 'F': return `${L}${s.reps}${s.partials ? ' + ' + s.partials + ' partials' : ''} <span class="typetag F">To Failure</span>`;
+  }
+}
+function screenSession() {
+  const s = sessions.find(x => x.id === here().sid), w = wById(s.workoutId);
+  return `<header class="top"><button class="l" data-action="back">‹ Sessions</button><h1>${esc(s.date)}</h1><span class="r"></span></header>
+  ${flashHtml()}
+  <div class="group-label">Following</div>
+  <div class="list"><div class="row" style="cursor:default"><div class="main">${w ? esc(w.name) : 'Ad hoc'}</div><span class="val">Finished</span></div></div>
+  ${s.stub ? '<p class="muted">Sets omitted in the prototype.</p>' : s.exercises.map(se => `<div class="group-label">${esc(exName(se.exerciseId))}</div><div class="list">${se.sets.map((x, j) => `<div class="row" style="cursor:default"><span class="val" style="width:18px">${j + 1}</span><div class="main">${actualTxt(x)}</div></div>`).join('')}</div>`).join('')}
+  <button class="wide strong" data-action="save-as">Save as Workout…</button>
+  ${tabs('s')}`;
+}
+function flashHtml() { const f = flash; flash = null; return f ? `<div class="banner">${f}</div>` : ''; }
+function dangerZone(w) {
+  const n = sessionsFor(w.id).length;
+  return `<div class="group-label"></div>${n
+    ? `<button class="wide danger" data-action="archive">Archive Workout</button><p class="muted">${plural(n, 'Session')} followed this Workout, so it can be archived but not deleted.</p>`
+    : `<button class="wide danger" data-action="delete">Delete Workout</button><p class="muted">No Sessions have followed it yet.</p>`}`;
+}
+function nextOptions(w) {
+  const opts = [['', 'None'], [w.id, '↻ This Workout (repeats)']].concat(workouts.filter(x => !x.archived && x.id !== w.id).map(x => [x.id, x.name]));
+  return opts.map(([v, l]) => `<option value="${v}" ${(w.next || '') === v ? 'selected' : ''}>${esc(l)}</option>`).join('');
+}
+function exOptions(sel) {
+  return (sel ? '' : '<option value="" selected disabled>Choose exercise…</option>') + EX.map(e => `<option value="${e.id}" ${e.id === sel ? 'selected' : ''}>${esc(e.name)}</option>`).join('') + '<option value="__new">+ New exercise…</option>';
+}
+const rpeOptions = v => `<option value="">—</option>` + RPES.map(r => `<option value="${r}" ${v === r ? 'selected' : ''}>${r}</option>`).join('');
+
+// ---------- Variant A: one-page form ----------
+function editorA() {
+  const w = editing();
+  const numIn = (bind, v, ph = '') => `<input inputmode="numeric" data-bind="${bind}" value="${v ?? ''}" placeholder="${ph}">`;
+  return `<header class="top"><button class="l" data-action="back">Cancel</button><h1>Edit Workout</h1><button class="r strong" id="save" data-action="save" ${dirty ? '' : 'disabled'}>Save</button></header>
+  ${flashHtml()}
+  <div class="group-label">Workout</div>
+  <div class="list"><div class="field"><label>Name</label><input data-bind="name" value="${esc(w.name)}"></div>
+  <div class="field"><label>Next</label><select data-bind="next">${nextOptions(w)}</select></div></div>
+  <div class="group-label">Exercises</div>
+  ${w.exercises.map((p, i) => `<div class="a-card">
+    <div class="a-head"><select data-bind="ex:${i}">${exOptions(p.exerciseId)}</select>
+      <button data-action="move-ex" data-i="${i}" data-d="-1" ${i === 0 ? 'disabled' : ''}>↑</button><button data-action="move-ex" data-i="${i}" data-d="1" ${i === w.exercises.length - 1 ? 'disabled' : ''}>↓</button><button class="danger" data-action="del-ex" data-i="${i}">✕</button></div>
+    ${p.sets.length ? `<div class="a-set hdr"><span></span><span>Type</span><span>Reps</span><span>RPE</span><span>More</span><span></span></div>` : ''}
+    ${p.sets.map((s, j) => `<div class="a-set"><span class="num">${j + 1}</span>
+      <select data-bind="type:${i}:${j}">${Object.keys(TYPE_NAME).map(t => `<option value="${t}" ${s.type === t ? 'selected' : ''}>${t === 'S' ? 'Str' : t === 'B' ? 'Back' : t === 'M' ? 'Myo' : 'Fail'}</option>`).join('')}</select>
+      <span class="pair">${numIn(`set:${i}:${j}:min`, s.min)}<span>–</span>${numIn(`set:${i}:${j}:max`, s.max)}</span>
+      ${s.type === 'F' ? '<span class="fixed">10</span>' : `<select data-bind="set:${i}:${j}:rpe">${rpeOptions(s.rpe)}</select>`}
+      ${s.type === 'B' ? `<span class="pair">${numIn(`set:${i}:${j}:pct`, s.pct, '%')}<span>%</span></span>`
+        : s.type === 'M' ? `<span class="pair"><span>+</span>${numIn(`set:${i}:${j}:miniCount`, s.miniCount, 'n')}<span>×</span>${numIn(`set:${i}:${j}:miniReps`, s.miniReps, 'r')}</span>`
+        : '<span></span>'}
+      <button data-action="del-set" data-i="${i}" data-j="${j}">✕</button></div>`).join('')}
+    <div class="a-foot"><button data-action="add-set" data-i="${i}">+ Set</button><span class="muted" style="margin:6px 0">${p.sets.length ? 'copies the last set' : ''}</span></div>
+  </div>`).join('')}
+  <button class="wide" data-action="add-ex">+ Add exercise</button>
+  <p class="muted">Myo “More” = mini-set count × mini-set reps. Backoff “More” = % of the reference set's e1RM.</p>
+  ${dangerZone(w)}`;
+}
+
+// ---------- Variant B: drill-down ----------
+function editorB() {
+  const w = editing();
+  return `<header class="top"><button class="l" data-action="back">‹ Workouts</button><h1>${esc(w.name)}</h1><button class="r ${bEdit ? 'strong' : ''}" data-action="b-edit">${bEdit ? 'Done' : 'Edit'}</button></header>
+  ${flashHtml()}
+  <div class="group-label">Workout</div>
+  <div class="list">
+    <div class="row" data-action="rename"><div class="main">Name</div><span class="val">${esc(w.name)}</span><span class="chev"></span></div>
+    <div class="row" data-action="push" data-s="b-next"><div class="main">Next Workout</div><span class="val">${esc(w.next ? (w.next === w.id ? '↻ Repeats' : wById(w.next)?.name) : 'None')}</span><span class="chev"></span></div>
+  </div>
+  <div class="group-label">Exercises</div>
+  <div class="list">${w.exercises.map((p, i) => `<div class="row" ${bEdit ? '' : `data-action="push" data-s="b-exercise" data-i="${i}"`}>
+      ${bEdit ? `<button class="del-dot" data-action="del-ex" data-i="${i}">−</button>` : ''}
+      <div class="main"><div>${esc(exName(p.exerciseId))}</div><div class="sub">${esc(exSummary(p.sets))}</div></div>
+      ${bEdit ? `<span class="handle"><button data-action="move-ex" data-i="${i}" data-d="-1">▲</button><button data-action="move-ex" data-i="${i}" data-d="1">▼</button></span>` : '<span class="chev"></span>'}</div>`).join('')}
+    <div class="row add" data-action="push" data-s="b-pick">+ Add exercise</div></div>
+  <p class="muted">Changes save as you go. Tap Edit to reorder or remove.</p>
+  ${dangerZone(w)}`;
+}
+function bExercise() {
+  const w = editing(), i = here().i, p = w.exercises[i];
+  if (!p) { nav.pop(); return screenHtml(); }
+  return `<header class="top"><button class="l" data-action="back">‹ ${esc(w.name.length > 14 ? 'Workout' : w.name)}</button><h1>${esc(exName(p.exerciseId))}</h1><button class="r ${bEdit ? 'strong' : ''}" data-action="b-edit">${bEdit ? 'Done' : 'Edit'}</button></header>
+  <div class="group-label">Exercise</div>
+  <div class="list"><div class="row" data-action="push" data-s="b-pick" data-i="${i}" data-swap="1"><div class="main">${esc(exName(p.exerciseId))}</div><span class="val">Swap</span><span class="chev"></span></div></div>
+  <div class="group-label">Planned Sets</div>
+  <div class="list">${p.sets.map((s, j) => `<div class="row" ${bEdit ? '' : `data-action="push" data-s="b-set" data-i="${i}" data-j="${j}"`}>
+      ${bEdit ? `<button class="del-dot" data-action="del-set" data-i="${i}" data-j="${j}">−</button>` : `<span class="val" style="width:16px">${j + 1}</span>`}
+      <div class="main"><span class="typetag ${s.type}">${TYPE_NAME[s.type]}</span>${esc(setSummary(s).replace(/^(Backoff|Myo|To failure) ?/, ''))}</div>
+      ${bEdit ? `<span class="handle"><button data-action="move-set" data-i="${i}" data-j="${j}" data-d="-1">▲</button><button data-action="move-set" data-i="${i}" data-j="${j}" data-d="1">▼</button></span>` : '<span class="chev"></span>'}</div>`).join('')}
+    <div class="row add" data-action="add-set" data-i="${i}">+ Add set <span class="sub" style="margin-left:auto">copies the last set</span></div></div>
+  <p class="muted">Swapping the exercise breaks the link to its history.</p>`;
+}
+function stepper(field, v) {
+  return `<span class="stepper"><button data-action="step" data-f="${field}" data-d="-1">−</button><span class="v">${v ?? '—'}</span><button data-action="step" data-f="${field}" data-d="1">+</button><button class="clr" data-action="clear" data-f="${field}">clear</button></span>`;
+}
+function bSet() {
+  const w = editing(), { i, j } = here(), p = w.exercises[i], s = p && p.sets[j];
+  if (!s) { nav.pop(); return screenHtml(); }
+  const ref = p.sets.slice(0, j).reverse().find(x => x.type !== 'B');
+  const repLbl = s.type === 'M' ? 'Activation reps' : 'Reps';
+  return `<header class="top"><button class="l" data-action="back">‹ ${esc(exName(p.exerciseId))}</button><h1>Set ${j + 1}</h1><span class="r"></span></header>
+  <div class="seg">${Object.entries(TYPE_NAME).map(([t, n]) => `<button class="${s.type === t ? 'on' : ''}" data-action="set-type" data-t="${t}">${n}</button>`).join('')}</div>
+  <div class="group-label">${repLbl} (range)</div>
+  <div class="list"><div class="row" style="cursor:default"><div class="main">From</div>${stepper('min', s.min)}</div>
+  <div class="row" style="cursor:default"><div class="main">To</div>${stepper('max', s.max)}</div></div>
+  ${s.type === 'F' ? '<p class="muted">To Failure sets are always RPE 10.</p>' : `<div class="group-label">${s.type === 'M' ? 'Activation RPE' : 'RPE'} target</div>
+  <div class="list"><div class="chips">${RPES.map(r => `<button class="${s.rpe === r ? 'on' : ''}" data-action="set-rpe" data-v="${r}">${r}</button>`).join('')}<button class="${s.rpe == null ? 'on' : ''}" data-action="set-rpe" data-v="">none</button></div></div>`}
+  ${s.type === 'B' ? `<div class="group-label">Load: % of reference e1RM</div>
+  <div class="list"><div class="row" style="cursor:default"><div class="main">Percent</div>${stepper('pct', s.pct)}</div></div>
+  <p class="muted">${ref ? `Reference: Set ${p.sets.indexOf(ref) + 1} (${TYPE_NAME[ref.type]}).` : 'No earlier non-Backoff set, so there will be no suggested Load.'}</p>` : ''}
+  ${s.type === 'M' ? `<div class="group-label">Mini-sets</div>
+  <div class="list"><div class="row" style="cursor:default"><div class="main">Reps each</div>${stepper('miniReps', s.miniReps)}</div>
+  <div class="row" style="cursor:default"><div class="main">How many</div>${stepper('miniCount', s.miniCount)}</div></div>` : ''}
+  <div class="group-label"></div>
+  <div class="list"><div class="row add" data-action="dup-set">Duplicate set</div><div class="row" data-action="del-set" data-i="${i}" data-j="${j}" style="color:var(--red)">Delete set</div></div>`;
+}
+function bNext() {
+  const w = editing();
+  const opts = [[null, 'None'], [w.id, '↻ This Workout (repeats)']].concat(workouts.filter(x => !x.archived && x.id !== w.id).map(x => [x.id, x.name]));
+  return `<header class="top"><button class="l" data-action="back">‹ Back</button><h1>Next Workout</h1><span class="r"></span></header>
+  <div class="group-label">Usually followed by</div>
+  <div class="list">${opts.map(([v, l]) => `<div class="row" data-action="pick-next" data-v="${v ?? ''}"><div class="main">${esc(l)}</div>${(w.next ?? null) === v ? '<span style="color:var(--blue)">✓</span>' : ''}</div>`).join('')}</div>
+  <p class="muted">After a Session of “${esc(w.name)}” is finished, this is what the app suggests next.</p>`;
+}
+function bPick() {
+  const t = here(), q = (t.q || '').trim().toLowerCase();
+  const list = EX.filter(e => e.name.toLowerCase().includes(q));
+  return `<header class="top"><button class="l" data-action="back">‹ Back</button><h1>${t.swap ? 'Swap exercise' : 'Add exercise'}</h1><span class="r"></span></header>
+  <div class="list" style="margin-top:12px"><div class="field"><input id="pick-q" placeholder="Search or create" value="${esc(t.q || '')}"></div></div>
+  <div class="list" style="margin-top:12px" id="pick-list">${pickRows(list, t.q)}</div>`;
+}
+const pickRows = (list, q) => list.map(e => `<div class="row" data-action="pick-ex" data-x="${e.id}">${esc(e.name)}</div>`).join('') + (q && !EX.some(e => e.name.toLowerCase() === q.trim().toLowerCase()) ? `<div class="row add" data-action="pick-ex" data-new="${esc(q.trim())}">+ Create “${esc(q.trim())}”</div>` : '');
+
+// ---------- Variant C: shorthand ----------
+function fmtSet(s) {
+  const r = s.min == null ? '' : (s.max == null || s.max === s.min ? `${s.min}` : `${s.min}-${s.max}`);
+  const rpe = s.rpe != null ? `@${s.rpe}` : '';
+  switch (s.type) {
+    case 'S': return `${r || '?'}${rpe}`;
+    case 'B': return `B${r}${rpe}${s.pct != null ? ' ' + s.pct + '%' : ''}`;
+    case 'M': return `M${r}${rpe}${s.miniReps != null ? '+' + (s.miniCount ? s.miniCount + 'x' : '') + s.miniReps : ''}`;
+    case 'F': return `F${r}`;
+  }
+}
+const fmtSets = sets => groupSets(sets).map(g => (g.n > 1 ? g.n + 'x' : '') + fmtSet(g.s)).join(', ');
+const TOKEN = /^(?:(\d+)\s*[x×]\s*)?([sbmf])?\s*(?:(\d+)(?:\s*-\s*(\d+))?)?\s*(?:@\s*(\d+(?:\.\d)?))?\s*(?:(\d+)\s*%)?\s*(?:\+\s*(?:(\d+)\s*[x×]\s*)?(\d+))?$/i;
+function parseSets(text) {
+  const sets = [], chips = []; let ok = true;
+  for (const raw of text.split(',')) {
+    const tok = raw.trim(); if (!tok) continue;
+    const m = tok.match(TOKEN), err = msg => { ok = false; chips.push({ err: true, txt: `${tok}: ${msg}` }); };
+    if (!m || tok === '?') { err('?'); continue; }
+    const [, n, t0, a, b, rpe, pct, mc, mr] = m, t = (t0 || 'S').toUpperCase();
+    const s = { type: t, min: a ? +a : null, max: b ? +b : (a ? +a : null) };
+    if (rpe) { if (t === 'F') { err('no RPE on To Failure'); continue; } if (!RPES.includes(+rpe)) { err('RPE is 6–10 in halves'); continue; } }
+    if (s.min != null && s.max < s.min) { err('range backwards'); continue; }
+    if (pct && t !== 'B') { err('% is for Backoff only'); continue; }
+    if (mr && t !== 'M') { err('+ is for Myo-rep only'); continue; }
+    if (t !== 'F') s.rpe = rpe ? +rpe : null;
+    if (t === 'B') s.pct = pct ? +pct : null;
+    if (t === 'M') { s.miniReps = mr ? +mr : null; s.miniCount = mc ? +mc : null; }
+    const count = n ? +n : 1;
+    for (let k = 0; k < count; k++) sets.push(clone(s));
+    chips.push({ t, txt: (count > 1 ? count + ' × ' : '') + setSummary(s) });
+  }
+  return { ok, sets, chips };
+}
+const chipHtml = chips => chips.map(c => `<span class="${c.err ? 'err' : c.t}">${esc(c.txt)}</span>`).join('') || '<span>No sets</span>';
+function editorC() {
+  const w = editing();
+  return `<header class="top"><button class="l" data-action="back">Cancel</button><h1>Edit Workout</h1><button class="r strong" id="save" data-action="save" ${dirty ? '' : 'disabled'}>Save</button></header>
+  ${flashHtml()}
+  <div class="list" style="margin-top:12px"><div class="field"><label>Name</label><input data-bind="name" value="${esc(w.name)}"></div>
+  <div class="field"><label>Next</label><select data-bind="next">${nextOptions(w)}</select></div></div>
+  <details class="cheat" ${cheatOpen ? 'open' : ''} id="cheat"><summary>Shorthand cheat sheet</summary><table>
+    <tr><td><code>3x5-8@8</code></td><td>3 Straight sets, 5–8 reps, RPE 8</td></tr>
+    <tr><td><code>2xB6@8 85%</code></td><td>2 Backoffs, 6 reps @8, 85% of reference e1RM</td></tr>
+    <tr><td><code>M12-15@9+4x5</code></td><td>Myo-rep: activation 12–15 @9, then 4 mini-sets of 5</td></tr>
+    <tr><td><code>2xF10-15</code></td><td>2 To Failure sets, 10–15 reps (RPE always 10)</td></tr>
+    <tr><td><code>,</code></td><td>separates sets; every part is optional</td></tr></table></details>
+  ${w.exercises.map((p, i) => { const r = parseSets(fmtSets(p.sets)); return `<div class="c-card">
+    <div class="a-head"><select data-bind="ex:${i}">${exOptions(p.exerciseId)}</select>
+      <button data-action="move-ex" data-i="${i}" data-d="-1" ${i === 0 ? 'disabled' : ''}>↑</button><button data-action="move-ex" data-i="${i}" data-d="1" ${i === w.exercises.length - 1 ? 'disabled' : ''}>↓</button><button class="danger" data-action="del-ex" data-i="${i}">✕</button></div>
+    <input class="sh" data-sh="${i}" value="${esc(fmtSets(p.sets))}" autocapitalize="characters" autocorrect="off" spellcheck="false" placeholder="e.g. 3x5-8@8">
+    <div class="c-prev" id="prev-${i}">${chipHtml(r.chips)}</div></div>`; }).join('')}
+  <button class="wide" data-action="add-ex">+ Add exercise</button>
+  ${dangerZone(w)}
+  <div style="height:60px"></div>`;
+}
+let cheatOpen = true;
+const shBad = new Set();
+function renderKeys(on) {
+  const k = document.getElementById('keys');
+  k.innerHTML = ['x', '-', '@', '%', '+', ',', 'B', 'M', 'F'].map(c => `<button data-key="${c}">${c}</button>`).join('');
+  k.classList.toggle('on', on);
+}
+
+// ---------- sheets ----------
+function sheet(html) { document.getElementById('sheet-root').innerHTML = `<div class="sheet-bg" data-action="close-sheet"><div class="sheet">${html}</div></div>`; }
+function closeSheet() { document.getElementById('sheet-root').innerHTML = ''; }
+function archiveSheet() {
+  const w = wById(here().wid), n = sessionsFor(w.id).length;
+  const pointers = workouts.filter(x => x.next === w.id && x.id !== w.id && !x.archived);
+  sheet(`<h2>Archive “${esc(w.name)}”?</h2>
+  <p>Its ${plural(n, 'Session')} keep their link and history. It disappears from the Workouts list and can't be picked for a new Session; you can unarchive it later.</p>
+  ${pointers.length ? `<div class="note">${pointers.map(x => `“${esc(x.name)}”`).join(', ')} ${pointers.length === 1 ? 'points' : 'point'} to it as next. Archiving clears ${pointers.length === 1 ? 'that pointer' : 'those pointers'}.</div>` : ''}
+  ${variant !== 'B' && dirty ? '<p class="muted">Unsaved edits will be saved first.</p>' : ''}
+  <div class="btns"><button class="wide" style="margin:0" data-action="close-sheet">Cancel</button><button class="wide danger strong" style="margin:0" data-action="do-archive">Archive</button></div>`);
+}
+function planFromSession(s) {
+  return s.exercises.map(se => ({ exerciseId: se.exerciseId, sets: se.sets.map((x, j) => {
+    const p = { type: x.type, min: x.reps, max: x.reps };
+    if (x.type !== 'F') p.rpe = x.rpe ?? null;
+    if (x.type === 'B') {
+      p.pct = x.pct ?? null;
+      if (p.pct == null) {
+        const ref = se.sets.slice(0, j).reverse().find(y => y.type !== 'B'), e = ref && e1rm(ref);
+        if (e && x.load != null) { p.pct = Math.round(x.load / e * 100); p._why = `${x.load} kg ÷ ≈${Math.round(e)} kg e1RM`; }
+      } else p._why = 'kept from the plan';
+    }
+    if (x.type === 'M') { p.miniReps = Math.max(...x.minis); p.miniCount = x.minis.length; p._why = `mini-sets ${x.minis.join(', ')} → ${x.minis.length}×${Math.max(...x.minis)}`; }
+    return p;
+  }) }));
+}
+function saveAsSheet() {
+  const s = sessions.find(x => x.id === here().sid), w = wById(s.workoutId), plan = planFromSession(s);
+  sheet(`<h2>Save as Workout</h2>
+  <input class="name" id="sa-name" value="${esc(w ? w.name + ' (new)' : s.date + ' Session')}" placeholder="Name">
+  <div class="group-label">Will create</div>
+  ${plan.length ? `<div class="list">${plan.map(p => `<div class="row" style="cursor:default"><div class="main"><div>${esc(exName(p.exerciseId))}</div>${p.sets.map(x => `<div class="sub"><span class="typetag ${x.type}">${TYPE_NAME[x.type]}</span>${esc(setSummary(x).replace(/^(Backoff|Myo|To failure) ?/, ''))}${x._why ? ` <i>(${esc(x._why)})</i>` : ''}</div>`).join('')}</div></div>`).join('')}</div>` : '<p class="muted">No exercises (prototype stub).</p>'}
+  <p>Each set's reps become its rep target and its RPE its RPE target. No next Workout is set.</p>
+  <div class="note">This Session will be relinked from ${w ? `“${esc(w.name)}”` : 'ad hoc'} to the new Workout.</div>
+  <div class="btns"><button class="wide" style="margin:0" data-action="close-sheet">Cancel</button><button class="wide strong" style="margin:0" data-action="do-save-as">Save</button></div>`);
+}
+
+// ---------- actions ----------
+function moveIn(arr, i, d) { const k = i + d; if (k < 0 || k >= arr.length) return; [arr[i], arr[k]] = [arr[k], arr[i]]; }
+function newExercise() { const n = prompt('New exercise name'); if (!n || !n.trim()) return null; const e = { id: newId('x'), name: n.trim() }; EX.push(e); return e.id; }
+function curSet() { const { i, j } = here(); return editing().exercises[i].sets[j]; }
+const A = {
+  tab: d => { if (here().s.startsWith('b-') || here().s === 'workout') { if (!leaveEditor()) return; } nav = [{ s: d.t }]; },
+  back: () => { if (here().s === 'workout' && !leaveEditor()) return; bEdit = false; nav.pop(); },
+  open: d => { nav.push({ s: 'workout', wid: d.wid }); },
+  'new-workout': () => { const n = prompt('Name the new Workout'); if (!n || !n.trim()) return; const w = { id: newId('w'), name: n.trim(), next: null, archived: false, exercises: [] }; workouts.push(w); nav.push({ s: 'workout', wid: w.id }); flash = 'Created. Add its exercises below.'; },
+  unarchive: d => { wById(d.wid).archived = false; toast('Unarchived'); },
+  save: () => { const bad = [...shBad]; if (bad.length) { alert('Fix the red shorthand first.'); return; } commitDraft(); draft = null; nav.pop(); toast('Workout saved'); },
+  'move-ex': d => { moveIn(editing().exercises, +d.i, +d.d); touch(); },
+  'del-ex': d => { const w = editing(); if (!confirm(`Remove ${exName(w.exercises[+d.i].exerciseId)} from this Workout?`)) return; w.exercises.splice(+d.i, 1); shBad.clear(); touch(); },
+  'add-set': d => { const p = editing().exercises[+d.i]; p.sets.push(p.sets.length ? copySet(p.sets[p.sets.length - 1]) : blankSet()); touch(); },
+  'del-set': d => { const p = editing().exercises[+d.i]; p.sets.splice(+d.j, 1); if (here().s === 'b-set') nav.pop(); touch(); },
+  'move-set': d => { moveIn(editing().exercises[+d.i].sets, +d.j, +d.d); touch(); },
+  'add-ex': () => { editing().exercises.push({ id: newId('pe'), exerciseId: null, sets: [blankSet()] }); touch(); },
+  'b-edit': () => { bEdit = !bEdit; },
+  push: d => { const e = { s: d.s, wid: here().wid }; if (d.i != null) e.i = +d.i; if (d.j != null) e.j = +d.j; if (d.swap) e.swap = true; bEdit = false; nav.push(e); },
+  rename: () => { const w = editing(), n = prompt('Rename Workout', w.name); if (n && n.trim()) { w.name = n.trim(); touch(); } },
+  'pick-next': d => { editing().next = d.v || null; touch(); nav.pop(); },
+  'pick-ex': d => {
+    let x = d.x; if (d.new) { x = newId('x'); EX.push({ id: x, name: d.new }); }
+    const t = here(), w = editing();
+    if (t.swap) { w.exercises[t.i].exerciseId = x; nav.pop(); touch(); return; }
+    w.exercises.push({ id: newId('pe'), exerciseId: x, sets: [blankSet()] }); touch();
+    nav.pop(); nav.push({ s: 'b-exercise', wid: w.id, i: w.exercises.length - 1 });
+  },
+  'set-type': d => { const s = curSet(); s.type = d.t; cleanForType(s); touch(); },
+  'set-rpe': d => { curSet().rpe = d.v === '' ? null : +d.v; touch(); },
+  step: d => { const s = curSet(), f = d.f, def = { min: 5, max: 5, pct: 85, miniReps: 5, miniCount: 3 }[f]; s[f] = s[f] == null ? (f === 'max' && s.min != null ? s.min : def) : Math.max(f === 'pct' ? 1 : 0, s[f] + +d.d); if (f === 'min' && s.max != null && s.max < s.min) s.max = s.min; if (f === 'max' && s.min != null && s.max < s.min) s.min = s.max; touch(); },
+  clear: d => { curSet()[d.f] = null; touch(); },
+  'dup-set': () => { const { i, j } = here(), p = editing().exercises[i]; p.sets.splice(j + 1, 0, copySet(p.sets[j])); here().j = j + 1; touch(); toast('Duplicated: now editing the copy'); },
+  archive: () => archiveSheet(),
+  'do-archive': () => {
+    commitDraft(); const w = wById(here().wid); w.archived = true;
+    workouts.forEach(x => { if (x.next === w.id && x.id !== w.id) x.next = null; });
+    closeSheet(); draft = null; bEdit = false; nav = [{ s: 'workouts' }]; flash = `Archived “${esc(w.name)}”.`;
+  },
+  delete: () => {
+    const w = wById(here().wid); if (!confirm(`Delete “${w.name}”? This can't be undone.`)) return;
+    workouts = workouts.filter(x => x.id !== w.id); workouts.forEach(x => { if (x.next === w.id) x.next = null; });
+    draft = null; dirty = false; nav = [{ s: 'workouts' }]; toast('Deleted');
+  },
+  'open-session': d => { nav.push({ s: 'session', sid: d.sid }); },
+  'save-as': () => saveAsSheet(),
+  'do-save-as': () => {
+    const s = sessions.find(x => x.id === here().sid), name = document.getElementById('sa-name').value.trim();
+    if (!name) { alert('Name it first.'); return; }
+    const plan = planFromSession(s), from = wById(s.workoutId);
+    const w = { id: newId('w'), name, next: null, archived: false, exercises: plan.map(p => ({ id: newId('pe'), exerciseId: p.exerciseId, sets: p.sets.map(x => { const c = { ...x }; delete c._why; return c; }) })) };
+    workouts.push(w);
+    s.workoutId = w.id; s.exercises.forEach((se, k) => se.plannedExerciseId = w.exercises[k].id);
+    closeSheet(); nav = [{ s: 'workouts' }, { s: 'workout', wid: w.id }];
+    flash = `Saved from the ${esc(s.date)} Session, which now follows this Workout${from ? ` instead of “${esc(from.name)}”` : ''}.`;
+  },
+  'close-sheet': () => closeSheet(),
+};
+
+// ---------- rendering ----------
+function screenHtml() {
+  const screens = { workouts: screenWorkouts, sessions: screenSessions, session: screenSession,
+    workout: () => ({ A: editorA, B: editorB, C: editorC }[variant])(), 'b-exercise': bExercise, 'b-set': bSet, 'b-next': bNext, 'b-pick': bPick };
+  return screens[here().s]();
+}
+function render() {
+  const el = document.getElementById('screen');
+  const y = el.scrollTop, html = screenHtml(), t = here(), same = render.last === JSON.stringify(t) + variant;
+  el.innerHTML = html;
+  el.scrollTop = same ? y : 0; render.last = JSON.stringify(t) + variant;
+  renderKeys(false);
+  document.getElementById('sw-label').textContent = `${variant} · ${VARIANTS[variant]}`;
+  renderState();
+}
+function renderState() {
+  const st = document.getElementById('state'); st.hidden = !showState; if (!showState) return;
+  const setLine = s => JSON.stringify(s);
+  const wTxt = w => `${w.id} "${w.name}"  next=${w.next ?? 'null'}  archived=${w.archived}  sessions=${sessionsFor(w.id).length}\n` +
+    w.exercises.map((p, i) => `  ${i + 1}. ${p.id} ${exName(p.exerciseId)}\n` + p.sets.map(s => '       ' + setLine(s)).join('\n')).join('\n');
+  st.textContent = `PROTOTYPE STATE  (screen: ${JSON.stringify(here())})\n` +
+    (variant !== 'B' && draft ? `\n── DRAFT ${dirty ? '(unsaved changes)' : '(clean)'} ──\n${wTxt(draft)}\n` : '') +
+    `\n── WORKOUTS (saved) ──\n${workouts.map(wTxt).join('\n')}\n\n── SESSIONS → links ──\n` +
+    sessions.map(s => `${s.id} ${s.date}: workout=${s.workoutId ?? 'ad hoc'}${s.exercises.length ? '  plannedExercises=[' + s.exercises.map(e => e.plannedExerciseId ?? 'null').join(', ') + ']' : ''}`).join('\n');
+}
+function setVariant(v) {
+  if (v === variant) return;
+  if (v === 'B' && dirty) { commitDraft(); toast('Draft saved (B edits in place)'); }
+  if (variant === 'B') { draft = null; dirty = false; }
+  variant = v; bEdit = false;
+  while (here().s.startsWith('b-') && v !== 'B') nav.pop();
+  const u = new URL(location.href); u.searchParams.set('variant', v); history.replaceState(null, '', u);
+  render();
+}
+
+// ---------- events ----------
+document.addEventListener('click', e => {
+  const sw = e.target.closest('[data-sw]');
+  if (sw) { const d = sw.dataset.sw; if (d === 'state') { showState = !showState; renderState(); } else setVariant(KEYS[(KEYS.indexOf(variant) + +d + KEYS.length) % KEYS.length]); return; }
+  const el = e.target.closest('[data-action]'); if (!el) return;
+  if (el.classList.contains('sheet-bg') && e.target !== el) return; // click inside the sheet, not on the backdrop
+  const fn = A[el.dataset.action]; if (!fn) return;
+  fn(el.dataset, el);
+  render();
+});
+function bindValue(el) {
+  const w = editing(), path = el.dataset.bind.split(':'), v = el.value;
+  const num = v.trim() === '' ? null : Number(v);
+  if (path[0] === 'name') { w.name = v; }
+  else if (path[0] === 'next') { w.next = v || null; }
+  else if (path[0] === 'ex') {
+    let x = v; if (x === '__new') { x = newExercise(); if (!x) { render(); return; } }
+    w.exercises[+path[1]].exerciseId = x; touch(); render(); return;
+  }
+  else if (path[0] === 'type') { const s = w.exercises[+path[1]].sets[+path[2]]; s.type = v; cleanForType(s); touch(); render(); return; }
+  else if (path[0] === 'set') { w.exercises[+path[1]].sets[+path[2]][path[3]] = isNaN(num) ? null : num; }
+  touch();
+}
+document.addEventListener('input', e => {
+  const el = e.target;
+  if (el.id === 'pick-q') { here().q = el.value; document.getElementById('pick-list').innerHTML = pickRows(EX.filter(x => x.name.toLowerCase().includes(el.value.trim().toLowerCase())), el.value); return; }
+  if (el.dataset.sh != null) {
+    const i = +el.dataset.sh, r = parseSets(el.value);
+    document.getElementById('prev-' + i).innerHTML = chipHtml(r.chips);
+    el.classList.toggle('bad', !r.ok);
+    if (r.ok) { shBad.delete(i); editing().exercises[i].sets = r.sets; } else shBad.add(i);
+    touch(); return;
+  }
+  if (el.dataset.bind && el.tagName === 'INPUT') bindValue(el);
+});
+document.addEventListener('change', e => { if (e.target.dataset.bind && e.target.tagName === 'SELECT') bindValue(e.target); });
+document.addEventListener('toggle', e => { if (e.target.id === 'cheat') cheatOpen = e.target.open; }, true);
+document.addEventListener('focusin', e => { if (e.target.dataset && e.target.dataset.sh != null) renderKeys(true); });
+document.addEventListener('focusout', e => { if (e.target.dataset && e.target.dataset.sh != null) setTimeout(() => { if (!document.activeElement?.dataset?.sh) renderKeys(false); }, 0); });
+document.getElementById('keys').addEventListener('mousedown', e => e.preventDefault());
+document.getElementById('keys').addEventListener('click', e => {
+  const k = e.target.closest('[data-key]'); const inp = document.activeElement; if (!k || !inp?.dataset?.sh) return;
+  inp.setRangeText(k.dataset.key, inp.selectionStart, inp.selectionEnd, 'end'); inp.dispatchEvent(new Event('input', { bubbles: true }));
+});
+document.addEventListener('keydown', e => {
+  if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
+  const a = document.activeElement; if (a && (a.matches('input, textarea, select, [contenteditable]'))) return;
+  setVariant(KEYS[(KEYS.indexOf(variant) + (e.key === 'ArrowRight' ? 1 : -1) + KEYS.length) % KEYS.length]);
+});
+render();
+</script>
+</body>
+</html>
