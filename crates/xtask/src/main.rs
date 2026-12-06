@@ -37,8 +37,19 @@ enum Task {
         )]
         allow_comments: bool,
     },
-    #[command(about = "Iterate: rustfmt, clippy, and the e2e type check and eslint")]
+    #[command(about = "Iterate: rustfmt, new comments, clippy, and the e2e type check and eslint")]
     Lint,
+    #[command(
+        about = "Only the gate's new-comments step. CI runs it as its own workflow, which reruns \
+                 when the `allow-comments` label changes"
+    )]
+    Comments {
+        #[arg(
+            long,
+            help = "List the comments this branch adds instead of failing on them. Only a human passes this."
+        )]
+        allow_comments: bool,
+    },
     #[command(about = "Iterate: the Rust tests (domain, db, web in-process, boundaries)")]
     Test,
     #[command(about = "Iterate: build chalkbook and run Playwright")]
@@ -181,6 +192,7 @@ fn main() -> anyhow::Result<()> {
             playwright_args,
         } => e2e(&workspace, project, update_snapshots, &playwright_args),
         Task::Dev { fixture, user } => dev(&workspace, fixture.as_deref(), &user),
+        Task::Comments { allow_comments } => new_comments(&workspace, allow_comments),
         Task::PrShots { base } => pr_shots::run(&workspace.root, &workspace.target, &base),
     }
 }
