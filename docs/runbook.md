@@ -11,6 +11,10 @@ How it fits together:
   2. If there's still none, it refuses to start unless `CHALKBOOK_INIT_DB=1`.
   3. It runs `chalkbook serve` under `litestream replicate`.
 - **Migrations.** `chalkbook serve` runs them before it listens. When any are pending, it first copies the database to `/data/pre-migrate/<UTC time>.db` and keeps the newest 3 copies.
+- **Litestream's config.** `deploy/litestream.yml` becomes `/etc/litestream.yml` in the image. The entrypoint's restore and `litestream replicate` read it there, and the drill passes it with `-config`. Litestream expands `${VAR}` from the environment: on Fly, these are the secrets `fly storage create` set, plus `DATABASE_PATH` from `fly.toml`. In the config:
+  - `type: s3` is required: without it, Litestream assumes a local file replica.
+  - `endpoint` and `region` are set explicitly because Litestream doesn't read `AWS_ENDPOINT_URL_S3` or `AWS_REGION` itself. It does read the credentials, `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY`.
+  - Snapshots are daily and kept 720h (30 days). The finer-grained files between them are kept as long as the snapshots they build on, so a point-in-time restore reaches back 30 days.
 - **Restore drill.** `.github/workflows/restore-drill.yml` runs every Sunday at 19:23 UTC, which is Monday morning in New Zealand, and can be run by hand from the Actions tab. It restores the latest backup with a read-only key and checks it (`deploy/restore-drill.sh`). Its failure email is the only alert. The bucket name sits in the workflow in plain text: it isn't a secret, since the bucket is private and the drill's key can only read it.
 
 Never run more than one Machine: no `fly scale count 2`, and always pass `--ha=false`. A second Machine gets its own empty volume, and the two copies diverge.

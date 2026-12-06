@@ -48,7 +48,7 @@ It checks that Docker is running before step 1. For quicker loops while you work
 
 ## No comments
 
-Names, types, tests, ADRs, `GLOSSARY.md` and issues carry the explanations, so step 2 fails when the branch adds a comment to Rust, `e2e/` TypeScript, SQL, TOML, CSS or `.github/` YAML. The one exception is `///` (or `/** */`) on an item a library crate exposes publicly: a `pub` item reachable from its `src/lib.rs` through `pub` modules or `pub use`, and its `pub` fields and variants. Write those as public API docs.
+Names, types, tests, ADRs, `GLOSSARY.md` and issues carry the explanations, so step 2 fails when the branch adds a comment to Rust, `e2e/` TypeScript, SQL, TOML, CSS or YAML. The one exception is `///` (or `/** */`) on an item a library crate exposes publicly: a `pub` item reachable from its `src/lib.rs` through `pub` modules or `pub use`, and its `pub` fields and variants. Write those as public API docs.
 
 It only looks at lines added since the merge-base with `main`, or with the PR's base branch in CI, so a comment that was approved once stays approved. To approve one, a human passes `cargo xtask check --allow-comments`, which lists the new comments instead of failing, or adds the `allow-comments` label to the PR. Agents never do either.
 
