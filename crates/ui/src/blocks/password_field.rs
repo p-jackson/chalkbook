@@ -1,5 +1,3 @@
-//! `password_field`: a labelled password input with a Show/Hide toggle.
-
 use topcoat::{
     Result,
     context::Cx,

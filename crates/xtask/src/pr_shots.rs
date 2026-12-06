@@ -1,10 +1,3 @@
-//! `cargo xtask pr-shots`: the changed `@visual` baselines as before/after pairs
-//! for a PR's Screenshots section (PR screenshots for UI changes, #20).
-//!
-//! The pairs are picked mechanically: every baseline PNG that differs between
-//! the merge-base with the PR's base branch and the working tree. It verifies
-//! nothing, so it isn't a step of `cargo xtask check`.
-
 #![expect(
     clippy::print_stdout,
     reason = "the markdown and --attach arguments are this command's output"
@@ -19,12 +12,9 @@ use anyhow::Context as _;
 
 use crate::git::{git, git_bytes};
 
-/// Where the baselines live, relative to the workspace root.
 const BASELINES: &str = "e2e/tests/__screenshots__";
-/// The most pairs shown. The rest are named, for the Files tab's image diff.
 const MAX_PAIRS: usize = 6;
 
-/// How a baseline changed since the merge-base.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Change {
     Added,
@@ -34,14 +24,11 @@ enum Change {
 
 #[derive(Debug, PartialEq, Eq)]
 struct Baseline {
-    /// Relative to the workspace root.
     path: String,
     change: Change,
 }
 
 impl Baseline {
-    /// A short name: the path under the baselines directory, without the
-    /// `.spec.ts` directory suffix or the extension (`playground/stack-default`).
     fn name(&self) -> String {
         let relative = self
             .path
@@ -54,14 +41,11 @@ impl Baseline {
             .replace(".spec.ts/", "/")
     }
 
-    /// The name as a file name stem (`playground-stack-default`).
     fn file_stem(&self) -> String {
         self.name().replace('/', "-")
     }
 }
 
-/// Writes the pairs to `target/pr-shots/` and prints the Screenshots markdown
-/// and the `--attach` arguments.
 pub(crate) fn run(root: &Path, target: &Path, base: &str) -> anyhow::Result<()> {
     let base_ref = [base.to_owned(), format!("origin/{base}")]
         .into_iter()
@@ -144,8 +128,6 @@ pub(crate) fn run(root: &Path, target: &Path, base: &str) -> anyhow::Result<()> 
     Ok(())
 }
 
-/// The PNG baselines in `git diff --name-status --no-renames` output plus the
-/// untracked ones (`git ls-files --others`), sorted by path.
 fn changed_baselines(name_status: &str, untracked: &str) -> Vec<Baseline> {
     let tracked = name_status.lines().filter_map(|line| {
         let (status, path) = line.split_once('\t')?;
@@ -175,7 +157,6 @@ fn changed_baselines(name_status: &str, untracked: &str) -> Vec<Baseline> {
     changed
 }
 
-/// The Screenshots section's "Baselines changed" part, or a line saying none did.
 fn markdown(changed: &[Baseline], base: &str) -> String {
     let (deleted, shown): (Vec<&Baseline>, Vec<&Baseline>) = changed
         .iter()
@@ -215,7 +196,6 @@ fn markdown(changed: &[Baseline], base: &str) -> String {
     parts.join("\n")
 }
 
-/// `` `a`, `b` ``.
 fn names<'a>(baselines: impl Iterator<Item = &'a Baseline>) -> String {
     baselines
         .map(|baseline| format!("`{}`", baseline.name()))

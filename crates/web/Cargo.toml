@@ -13,10 +13,6 @@ path = "src/main.rs"
 
 [features]
 default = []
-# Test and agent tooling, never in the production build: fixtures, the
-# `fixtures` subcommand, `/_playground`, `--frozen-clock`, the cheapest Argon2
-# parameters for new password hashes, and a plain `session` cookie in place of
-# `__Host-session`, which WebKit drops on http://localhost.
 test-support = ["dep:fixtures"]
 
 [dependencies]
@@ -36,7 +32,6 @@ tracing-subscriber.workspace = true
 ui.workspace = true
 
 [dev-dependencies]
-# Tests seed through fixtures in every build, including the production one.
 fixtures.workspace = true
 scraper.workspace = true
 sqlx.workspace = true

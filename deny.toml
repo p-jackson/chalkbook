@@ -1,17 +1,10 @@
-# cargo deny check: advisories, bans, licences and sources (step 3 of `cargo xtask check`).
-
 [graph]
 all-features = true
 
 [advisories]
-# Every RustSec advisory (vulnerabilities, unmaintained, unsound, yanked) fails
-# the gate. Ignore one only with a reason and an issue to revisit it.
 ignore = []
 
 [licenses]
-# Chalkbook is GPL-2.0-or-later, so dependencies only need to be compatible with
-# GPLv3. That admits Apache-2.0 (tower's sync_wrapper is Apache-2.0 only), which
-# GPLv2-only would not.
 confidence-threshold = 0.9
 allow = [
     "Apache-2.0",
@@ -24,14 +17,11 @@ allow = [
     "Zlib",
 ]
 
-# Mozilla's CA certificates, pulled in by the downloader Topcoat uses to fetch
-# Tailwind and remote assets at build time.
 [[licenses.exceptions]]
 crate = "webpki-roots"
 allow = ["CDLA-Permissive-2.0"]
 
 [licenses.private]
-# Our own crates are GPL-2.0-or-later and unpublished; check only dependencies.
 ignore = true
 
 [bans]

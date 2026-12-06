@@ -1,5 +1,3 @@
-//! Text that isn't a heading or a control: notes and links within them.
-
 use topcoat::{
     Result,
     context::Cx,

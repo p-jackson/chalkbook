@@ -1,12 +1,3 @@
-//! [`Rule::ThemeTokensOnly`]: even inside `ui`, classes use theme tokens only.
-//! No raw palette colours (`text-red-500`, `bg-black/50`) and no arbitrary values
-//! (`bg-[#f00]`, `w-[137px]`). Arbitrary *variants* (`[&>svg]:size-4`,
-//! `data-[state=open]:…`) select elements rather than set values, so they're
-//! fine, and so is `w-(--sidebar-width)`, which reads a CSS variable.
-//!
-//! Every string literal in `ui`'s code is checked, inside macros too, but not doc
-//! comments.
-
 use syn::visit::{self, Visit};
 
 use crate::{Rule, SourceFile, Violation, scan::string_literals};
@@ -51,7 +42,6 @@ struct Visitor {
 }
 
 impl<'ast> Visit<'ast> for Visitor {
-    // Doc comments are attributes, and no attribute holds classes.
     fn visit_attribute(&mut self, _: &'ast syn::Attribute) {}
 
     fn visit_lit_str(&mut self, lit: &'ast syn::LitStr) {
@@ -64,7 +54,6 @@ impl<'ast> Visit<'ast> for Visitor {
     }
 }
 
-/// What's wrong with `class`, if anything.
 fn problem(class: &str) -> Option<&'static str> {
     let utility = utility(class);
     if utility.contains('[') {
@@ -81,8 +70,6 @@ fn problem(class: &str) -> Option<&'static str> {
     }
 }
 
-/// The utility part of `class`: after its variants (`md:hover:`), without
-/// `!` (important) or `-` (negative).
 fn utility(class: &str) -> &str {
     let mut depth = 0_i32;
     let mut start = 0;

@@ -1,5 +1,3 @@
-//! `/healthz`: 200 when the database answers, 500 when it doesn't.
-
 use topcoat::{Result, context::Cx, router::route};
 
 use crate::pool;

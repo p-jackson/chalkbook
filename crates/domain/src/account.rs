@@ -1,6 +1,3 @@
-//! What a user signs up and logs in with: an email address and a password
-//! (Auth and sign-up, #14).
-
 use std::fmt;
 
 /// The fewest characters a password may have.

@@ -1,5 +1,3 @@
-//! `row`: children side by side.
-
 use topcoat::{
     Result,
     context::Cx,

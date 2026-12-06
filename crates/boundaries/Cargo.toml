@@ -1,6 +1,6 @@
 [package]
 name = "boundaries"
-description = "The syn-based test that enforces the crate and styling rules no compiler checks."
+description = "The syn-based checks for the rules no compiler checks: the crate and styling boundaries, and the comments the gate bans."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -11,6 +11,9 @@ license.workspace = true
 ignore.workspace = true
 proc-macro2.workspace = true
 syn.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
 
 [lints]
 workspace = true

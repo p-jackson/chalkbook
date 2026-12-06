@@ -1,7 +1,6 @@
 name: check
 
 on:
-  # Every PR, whatever its base: stacked PRs target another PR's branch.
   pull_request:
   push:
     branches: [main]
@@ -19,10 +18,8 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
-          # The migration rule compares against the merge-base with main.
           fetch-depth: 0
 
-      # rust-toolchain.toml pins the toolchain; rustup installs it on first use.
       - uses: Swatinem/rust-cache@v2
 
       - uses: actions/setup-node@v7
@@ -44,10 +41,8 @@ jobs:
           npm ci
           npx playwright install --with-deps webkit
 
-      # The visual project's browser runs in the pinned Playwright image, which
-      # `cargo xtask` starts with the runner's Docker.
       - name: cargo xtask check
-        run: cargo xtask check
+        run: cargo xtask check --allow-comments
 
       - name: Upload the Playwright report and traces
         if: failure()

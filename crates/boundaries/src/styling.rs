@@ -1,8 +1,3 @@
-//! [`Rule::NoStylingInWeb`]: `web` composes `ui` components and plain HTML
-//! elements, and never styles anything (ADR 0003). No `class` or `style`
-//! attribute (including `:class` bindings and inside `attributes!`), no `class!`,
-//! and no `<style>` or `<script>` element.
-
 use proc_macro2::TokenTree;
 use syn::visit::{self, Visit};
 
@@ -59,7 +54,6 @@ impl<'ast> Visit<'ast> for Visitor<'_> {
                 let next = trees.get(index + 1);
                 let is_attribute_name = (ident == "class" || ident == "style")
                     && is_lone_equals(trees, index + 1)
-                    // `data-class=` is another attribute; `let style =` is a binding.
                     && !is_punct(previous, '-')
                     && !is_ident(previous, "let")
                     && !is_ident(previous, "mut");
@@ -129,7 +123,6 @@ fn page() {
     let classes = class!("p-4");
     view! { <p class=(topcoat::view::class!("m-2"))>"x"</p> }
 }"#;
-        // Line 4 has both the attribute and the macro.
         assert_eq!(lines(snippet), [3, 4, 4]);
     }
 

@@ -1,11 +1,3 @@
-//! Chalkbook's persistence: the migrations in `migrations/` and every sqlx query.
-//!
-//! Queries are free functions grouped by aggregate (`db::sessions::finish(&mut tx, user, …)`)
-//! that take a connection or transaction and return domain types. The caller owns
-//! the transaction. Every function touching user data takes the owner's `UserId`
-//! and filters on it in SQL. Every function that writes takes a [`WriteTx`], which
-//! only [`write_tx`] can open.
-
 use std::{path::Path, time::Duration};
 
 use sqlx::{
@@ -14,9 +6,15 @@ use sqlx::{
     sqlite::{SqliteConnectOptions, SqliteJournalMode, SqlitePoolOptions, SqliteSynchronous},
 };
 
+/// The liveness check behind `/healthz`.
 pub mod health;
+/// Invites: single-use codes the admin mints, needed to sign up. They belong to
+/// no user, so nothing here takes a `UserId`. Only a code's SHA-256 is stored.
 pub mod invites;
+/// Logins: one per signed-in browser, looked up by the SHA-256 of the token in
+/// its cookie. Expiry and extension times come from the caller's `Clock`.
 pub mod logins;
+/// Users: the owner of every other row, created at sign-up and by fixtures.
 pub mod users;
 
 /// The connection pool, shared by every request.
@@ -25,7 +23,6 @@ pub type Pool = sqlx::SqlitePool;
 /// Any error from the database.
 pub type Error = sqlx::Error;
 
-/// The migrations in `crates/db/migrations/`, embedded in the binary.
 static MIGRATOR: Migrator = sqlx::migrate!();
 
 /// Opens (creating if missing) the SQLite database at `path` with the settings
@@ -55,7 +52,6 @@ pub async fn migrate(pool: &Pool) -> Result<(), MigrateError> {
 pub struct WriteTx(Transaction<'static, sqlx::Sqlite>);
 
 impl WriteTx {
-    /// The connection to run this transaction's queries on.
     fn conn(&mut self) -> &mut SqliteConnection {
         &mut self.0
     }

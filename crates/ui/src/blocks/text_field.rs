@@ -1,5 +1,3 @@
-//! `text_field`: a labelled text input with an optional description and error.
-
 use topcoat::{
     Result,
     context::Cx,

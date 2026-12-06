@@ -1,5 +1,3 @@
-//! `db::invites`. Invites belong to no user, so there's no cross-user case.
-
 use crate::support::{NOW, TestDb, days_from_now};
 use db::invites;
 use domain::invite::{CodeHash, InviteCode};

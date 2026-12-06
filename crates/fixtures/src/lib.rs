@@ -1,13 +1,3 @@
-//! Named seed states shared by Rust tests, Playwright and agents (Verification
-//! gate and testing strategy, #13; ADR 0006).
-//!
-//! A [`Fixture`] describes a state relative to a fixed "now" and loads it under
-//! a user name it's given, so many fixtures can share one database. It writes
-//! only through `db::` functions, never raw SQL, in a single write transaction,
-//! and returns a [`Handle`] with the ids and credentials a test needs. The named
-//! fixtures are listed in [`ALL`]; `chalkbook fixtures load <name> --db <file>
-//! --user <name>` loads one and prints its handle as JSON.
-
 use std::{collections::BTreeMap, fmt};
 
 use domain::{
@@ -47,6 +37,13 @@ pub enum InviteState {
 }
 
 /// A state to load: a user, and things around them.
+///
+/// A fixture describes a state relative to a fixed "now" and loads it under a
+/// user name it's given, so many fixtures can share one database. It writes
+/// only through `db::` functions, never raw SQL, in a single write transaction,
+/// and returns a [`Handle`] with the ids and credentials a test needs. The named
+/// fixtures are in [`ALL`], and `chalkbook fixtures load <name> --db <file>
+/// --user <name>` loads one and prints its handle as JSON.
 #[derive(Clone, Debug)]
 pub struct Fixture {
     now: Instant,
@@ -230,7 +227,6 @@ impl From<db::Error> for Error {
     }
 }
 
-/// A fresh random invite code, so fixtures loaded into one database never collide.
 fn random_code() -> Result<InviteCode, Error> {
     let mut bytes = [0; 5];
     getrandom::fill(&mut bytes).map_err(Error::Random)?;

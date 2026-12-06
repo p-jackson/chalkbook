@@ -1,11 +1,3 @@
-//! [`Rule::RuntimeEndpointGuard`]: shard and procedure endpoints skip page and
-//! layout guards and take untrusted input (ADR 0004). So every `#[shard]` and
-//! `#[procedure]`:
-//!
-//! - starts with the auth guard, `require_user(cx)`, as its first statement;
-//! - declares an explicit, stable path (`#[shard("/shards/…")]`,
-//!   `#[procedure("/rpc/…")]`), so a page left open across a deploy still works.
-
 use proc_macro2::TokenTree;
 use syn::visit::{self, Visit};
 
@@ -62,7 +54,6 @@ impl<'ast> Visit<'ast> for Visitor<'_> {
     }
 }
 
-/// `let … = require_user(cx)…;` or `require_user(cx)…;`, allowing `.await` and `?`.
 fn is_auth_guard(stmt: &syn::Stmt) -> bool {
     let expr = match stmt {
         syn::Stmt::Local(local) => match &local.init {
@@ -92,7 +83,6 @@ fn is_auth_guard(stmt: &syn::Stmt) -> bool {
     }
 }
 
-/// The first string literal among an attribute's arguments.
 fn attribute_string(attr: &syn::Attribute) -> Option<String> {
     let syn::Meta::List(list) = &attr.meta else {
         return None;

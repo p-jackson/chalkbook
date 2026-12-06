@@ -1,58 +1,9 @@
-/* Neutral, the built-in Topcoat theme.
-
-   The theme is a small set of design tokens. Components refer to tokens only,
-   never to raw colors, so a project restyles itself by editing the values in
-   `:root` and `.dark` below.
-
-     --background              the page background
-     --foreground              text and iconography on the background
-     --card                    cards and panel backgrounds
-     --card-foreground         text and iconography on cards and panels
-     --popover                 floating menu and popover backgrounds
-     --popover-foreground      text and iconography on floating surfaces
-     --muted-foreground        secondary text: captions, descriptions, placeholders
-     --primary                 the emphasis color: primary actions, selection, highlights
-     --primary-foreground      text on a primary-filled surface
-     --destructive             destructive actions and error states
-     --destructive-foreground  text on a destructive-filled surface
-     --border                  hairline borders and dividers
-     --ring                    the focus ring
-     --sidebar                 the sidebar background
-     --sidebar-foreground      sidebar text and icons
-     --sidebar-primary         primary actions inside the sidebar
-     --sidebar-primary-foreground  text on sidebar primary actions
-     --sidebar-accent          sidebar hover and selected backgrounds
-     --sidebar-accent-foreground   text on sidebar accents
-     --sidebar-border          sidebar borders and dividers
-     --sidebar-ring            sidebar focus rings
-     --shadow-xs               a subtle shadow for raised controls
-     --shadow-sm               a shadow for raised surfaces: cards, menus
-
-   Shadows are disabled by default. To enable them, replace the shadow values
-   in `:root` and `.dark` with the commented values beside them. Use `0 0 #0000`
-   to disable a shadow. Tailwind combines shadows and focus rings in one
-   `box-shadow`, so `none` would also break the ring.
-
-   Components derive hover and press states from their fill or foreground
-   color at reduced opacity. The sidebar has its own accent token for
-   interactive rows, so it can be themed independently.
-
-   Geist is served by the app: see `src/font.rs`. */
-
-/* `source(none)` turns off Tailwind's automatic scanning, so only the `@source`
-   below counts: classes are generated from `crates/ui/src/**` and nowhere else.
-   A class that slips into another crate produces no CSS (ADR 0003). */
 @import "tailwindcss" source(none);
 
 @source "./src/**/*.rs";
 
-/* Dark mode is opted into by putting the `dark` class on an ancestor,
-   typically <html>. */
 @custom-variant dark (&:is(.dark *));
 
-/* Expose the tokens as Tailwind utilities (`bg-background`, `text-primary`,
-   `border-border`, ...). The indirection through plain variables on `:root`
-   and `.dark` is what lets the values swap when the color scheme changes. */
 @theme inline {
   --font-sans: "Geist", sans-serif;
   --color-background: var(--background);
@@ -102,11 +53,6 @@
   --sidebar-accent-foreground: oklch(0.24 0.012 260);
   --sidebar-border: oklch(0.9 0.008 260);
   --sidebar-ring: oklch(0.32 0.02 260);
-  /* Use these values to enable shadows:
-  --shadow-xs: 0 1px 2px oklch(0.24 0.02 260 / 12%);
-  --shadow-sm:
-    0 1px 2px oklch(0.24 0.02 260 / 10%),
-    0 2px 8px -2px oklch(0.24 0.02 260 / 9%); */
   --shadow-xs: 0 0 #0000;
   --shadow-sm: 0 0 #0000;
 }
@@ -133,17 +79,10 @@
   --sidebar-accent-foreground: oklch(0.93 0.006 260);
   --sidebar-border: oklch(0.3 0.012 260);
   --sidebar-ring: oklch(0.6 0.02 260);
-  /* Use these values to enable shadows:
-  --shadow-xs: 0 1px 2px oklch(0 0 0 / 35%);
-  --shadow-sm:
-    0 1px 2px oklch(0 0 0 / 35%),
-    0 2px 8px -2px oklch(0 0 0 / 30%); */
   --shadow-xs: 0 0 #0000;
   --shadow-sm: 0 0 #0000;
 }
 
-/* A screen's padding, kept clear of the notch and home indicator, which
-   `viewport-fit=cover` lets the page extend under. */
 @utility screen-inset {
   padding-top: max(--spacing(6), env(safe-area-inset-top));
   padding-right: max(--spacing(4), env(safe-area-inset-right));

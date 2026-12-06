@@ -1,6 +1,3 @@
-//! The injected source of the current time. Nothing else may read the wall clock
-//! (`clippy.toml` disallows `SystemTime::now`), so tests and fixtures can freeze it.
-
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use crate::model::Instant;

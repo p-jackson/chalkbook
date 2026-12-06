@@ -1,9 +1,3 @@
-//! Invite codes: the only way to sign up (Auth and sign-up, #14).
-//!
-//! The admin mints them with `chalkbook invite create`. Each is 8 characters of
-//! Crockford base32, single-use, and lasts [`INVITE_LIFETIME`]. Only the code's
-//! SHA-256 [`CodeHash`] is stored.
-
 use std::{fmt, time::Duration};
 
 use sha2::{Digest as _, Sha256};
@@ -11,10 +5,8 @@ use sha2::{Digest as _, Sha256};
 /// How long an invite can be used for after it is created.
 pub const INVITE_LIFETIME: Duration = Duration::from_hours(24 * 14);
 
-/// Crockford's base32 alphabet: digits and capitals without I, L, O and U.
-const ALPHABET: &[u8; 32] = b"0123456789ABCDEFGHJKMNPQRSTVWXYZ";
+const CROCKFORD_BASE32: &[u8; 32] = b"0123456789ABCDEFGHJKMNPQRSTVWXYZ";
 
-/// Symbols in a code. Each carries 5 bits, so a code is 40 random bits.
 const LENGTH: usize = 8;
 
 /// An invite code in canonical form: 8 upper-case Crockford base32 symbols.
@@ -31,8 +23,7 @@ impl InviteCode {
             .rev()
             .map(|index| {
                 let symbol = (bits >> (index * 5)) & 0b1_1111;
-                // A 5-bit value always indexes the 32-symbol alphabet.
-                ALPHABET
+                CROCKFORD_BASE32
                     .get(usize::try_from(symbol).unwrap_or_default())
                     .map_or('0', |byte| char::from(*byte))
             })
@@ -55,7 +46,7 @@ impl InviteCode {
             let Ok(byte) = u8::try_from(symbol) else {
                 return None;
             };
-            if !ALPHABET.contains(&byte) {
+            if !CROCKFORD_BASE32.contains(&byte) {
                 return None;
             }
             code.push(symbol);
@@ -108,14 +99,16 @@ mod tests {
     fn codes_spell_out_their_bytes_five_bits_at_a_time() {
         assert_eq!(InviteCode::from_bytes([0; 5]).as_str(), "00000000");
         assert_eq!(InviteCode::from_bytes([0xff; 5]).as_str(), "ZZZZZZZZ");
-        // 00001 00010 00011 00100 00101 00110 00111 01000
+        let symbols = |bits: u64| {
+            let bytes = bits.to_be_bytes();
+            InviteCode::from_bytes([bytes[3], bytes[4], bytes[5], bytes[6], bytes[7]])
+        };
         assert_eq!(
-            InviteCode::from_bytes([0x08, 0x86, 0x42, 0x98, 0xe8]).as_str(),
+            symbols(0b00001_00010_00011_00100_00101_00110_00111_01000).as_str(),
             "12345678"
         );
-        // 10000 10001 10010 10011 10100 10101 10110 10111
         assert_eq!(
-            InviteCode::from_bytes([0x84, 0x65, 0x3a, 0x56, 0xd7]).as_str(),
+            symbols(0b10000_10001_10010_10011_10100_10101_10110_10111).as_str(),
             "GHJKMNPQ"
         );
     }
@@ -169,7 +162,6 @@ mod tests {
         let typed = InviteCode::parse("abcd-2345").unwrap();
         let canonical = InviteCode::parse("ABCD2345").unwrap();
         assert_eq!(typed.hash(), canonical.hash());
-        // printf ABCD2345 | shasum -a 256
         assert_eq!(
             hex(canonical.hash().as_bytes()),
             "a00d76646eba91b057841554d5c8334f498dc592ed744bce404f21fe271cd36e"

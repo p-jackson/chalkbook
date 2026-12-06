@@ -1,10 +1,3 @@
-//! Logins: the record of a signed-in browser (Auth and sign-up, #14). Never
-//! called a session, which is training.
-//!
-//! A Login lives [`LOGIN_LIFETIME`] from when it was last extended, and is
-//! extended at most once every [`EXTEND_EVERY`] while it's used. Both times come
-//! from our [`Clock`](crate::clock::Clock), never from Topcoat.
-
 use std::time::Duration;
 
 use crate::{clock, model::Instant};

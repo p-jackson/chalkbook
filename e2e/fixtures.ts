@@ -13,46 +13,26 @@ export { expect } from "@playwright/test";
 
 interface Server {
   url: string;
-  /** The worker's database, which fixtures are loaded into. */
   database: string;
 }
 
-/** What `chalkbook fixtures load` prints: see `fixtures::Handle`. */
 export interface Handle {
   user: { id: number; name: string; email: string; password: string };
-  /** Invite codes by label, for fixtures that make invites. */
   invites?: Record<string, string>;
 }
 
-/**
- * Loads a named fixture (`chalkbook fixtures list`) into the worker's
- * database under a new user, and returns its handle. The user gets a random
- * name unless one is given, which only a `@visual` test should do, so its
- * screenshot shows the same email every run.
- */
 export type LoadFixture = (name: string, options?: { user?: string }) => Promise<Handle>;
 
-/**
- * The server's frozen "now": 2026-01-05T09:00:00Z, a Monday. The same instant
- * as the Rust in-process tests' `NOW`.
- */
 export const FROZEN_NOW = 1_767_603_600_000;
 
 const chalkbook =
   process.env.CHALKBOOK_BIN ??
   path.resolve(import.meta.dirname, "../target/debug/chalkbook");
 
-/**
- * Each worker gets one `chalkbook serve` on a free port with its own fresh
- * database and a frozen clock, for the whole run (ADR 0006). Every test's
- * `baseURL` points at it.
- */
 export const test = base.extend<
   { fixture: LoadFixture },
   { server: Server; containerBrowser: undefined }
 >({
-  // Baselines come only from the pinned container (ADR 0005). Without it, the
-  // visual project would quietly use a native browser and its own pixels.
   containerBrowser: [
     async ({}, use, workerInfo) => {
       if (
@@ -84,7 +64,7 @@ export const test = base.extend<
         stdio: ["ignore", "pipe", "inherit"],
       });
       const exited = once(child, "exit");
-      const url = await listeningUrl(child.stdout);
+      const url = await listeningUrlThenKeepDrainingTheLog(child.stdout);
       await use({ url, database });
       child.kill("SIGTERM");
       await exited;
@@ -95,8 +75,6 @@ export const test = base.extend<
   baseURL: async ({ server }, use) => {
     await use(server.url);
   },
-  // Each test starts from its own fixture under its own user, in the database
-  // the worker's server is already using (ADR 0006).
   fixture: async ({ server }, use) => {
     await use(async (name, options) => {
       const user = options?.user ?? `u-${randomUUID()}`;
@@ -114,7 +92,6 @@ export const test = base.extend<
   },
 });
 
-/** Logs in as the fixture's user through the real login form, landing on `/`. */
 export async function logIn(page: Page, handle: Handle): Promise<void> {
   await page.goto("/login");
   await page.getByLabel("Email").fill(handle.user.email);
@@ -123,18 +100,13 @@ export async function logIn(page: Page, handle: Handle): Promise<void> {
   await expect(page).toHaveURL("/");
 }
 
-/** Waits for the self-hosted font, so a screenshot never catches the fallback. */
 export async function fontsLoaded(page: Page): Promise<void> {
   await page.evaluate(async () => {
     await document.fonts.ready;
   });
 }
 
-/**
- * Resolves with the URL from the server's "listening on" log line. The reader
- * keeps consuming the log after that, so the server never blocks on a full pipe.
- */
-function listeningUrl(stdout: NodeJS.ReadableStream): Promise<string> {
+function listeningUrlThenKeepDrainingTheLog(stdout: NodeJS.ReadableStream): Promise<string> {
   return new Promise((resolve, reject) => {
     const lines = createInterface({ input: stdout });
     lines.on("line", (line) => {

@@ -1,9 +1,3 @@
-//! The pinned Playwright container the `visual` project's browser runs in
-//! (ADR 0005). The browser draws text differently on a Mac and on Linux, so baselines
-//! only ever come from this Linux image, on a Mac as in CI. The app and the test
-//! runner stay native: the container runs `playwright run-server`, and the tests
-//! connect to it, exposing the host's loopback so the browser can reach the app.
-
 use std::{
     path::Path,
     process::{Command, Stdio},
@@ -12,10 +6,8 @@ use std::{
 
 use anyhow::{Context as _, bail, ensure};
 
-/// How long the container may take to download Playwright and start listening.
-const STARTUP: Duration = Duration::from_mins(3);
+const STARTUP_TIMEOUT: Duration = Duration::from_mins(3);
 
-/// Fails with instructions when the Docker daemon can't be reached.
 pub(crate) fn require_docker() -> anyhow::Result<()> {
     let running = Command::new("docker")
         .args(["info", "--format", "{{.ServerVersion}}"])
@@ -34,16 +26,12 @@ pub(crate) fn require_docker() -> anyhow::Result<()> {
     Ok(())
 }
 
-/// A running `playwright run-server` container. Dropping it removes the container.
 pub(crate) struct BrowserContainer {
     id: String,
-    /// The WebSocket the tests connect to.
     pub(crate) endpoint: String,
 }
 
 impl BrowserContainer {
-    /// Starts the container whose Playwright version matches `@playwright/test`
-    /// in `e2e/package.json`, and waits until it is listening.
     pub(crate) fn start(e2e_dir: &Path) -> anyhow::Result<Self> {
         let version = playwright_version(e2e_dir)?;
         let image = format!("mcr.microsoft.com/playwright:v{version}-noble");
@@ -95,14 +83,13 @@ impl BrowserContainer {
             if !running.is_ok_and(|running| running.trim() == "true") {
                 bail!("the browser container stopped before it was listening:\n{logs}");
             }
-            if started.elapsed() > STARTUP {
-                bail!("the browser container wasn't listening after {STARTUP:?}:\n{logs}");
+            if started.elapsed() > STARTUP_TIMEOUT {
+                bail!("the browser container wasn't listening after {STARTUP_TIMEOUT:?}:\n{logs}");
             }
             std::thread::sleep(Duration::from_millis(250));
         }
     }
 
-    /// Runs a docker command and returns its stdout and stderr together.
     fn docker(args: &[&str]) -> anyhow::Result<String> {
         let output = Command::new("docker")
             .args(args)
@@ -122,7 +109,6 @@ impl BrowserContainer {
 
 impl Drop for BrowserContainer {
     fn drop(&mut self) {
-        // Best effort: `--rm` cleans up after the container stops, however it stops.
         let _removed = Command::new("docker")
             .args(["rm", "--force", &self.id])
             .stdout(Stdio::null())
@@ -131,8 +117,6 @@ impl Drop for BrowserContainer {
     }
 }
 
-/// The exact `@playwright/test` version `e2e/package.json` pins. The container's
-/// `run-server` must be the same version as the test runner.
 fn playwright_version(e2e_dir: &Path) -> anyhow::Result<String> {
     let path = e2e_dir.join("package.json");
     let text = std::fs::read_to_string(&path)

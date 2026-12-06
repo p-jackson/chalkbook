@@ -28,10 +28,6 @@ pub enum ButtonVariant {
 }
 
 impl ButtonVariant {
-    /// Classes for the button variant and its interaction states.
-    ///
-    /// Each variant sets its own border color. Keep border colors out of the shared
-    /// base to avoid conflicting classes.
     fn classes(self) -> StaticClass {
         match self {
             Self::Primary => class!(
@@ -74,7 +70,6 @@ pub enum ButtonSize {
 }
 
 impl ButtonSize {
-    /// Classes for the button dimensions. Text size stays the same across sizes.
     fn classes(self) -> StaticClass {
         match self {
             Self::Sm => class!("h-8 gap-1.5 rounded-md px-3"),
@@ -85,8 +80,6 @@ impl ButtonSize {
     }
 }
 
-/// Classes shared by button variants and sizes. A border reserves the same space in
-/// every variant.
 const BASE: StaticClass = class!(
     "inline-flex shrink-0 items-center justify-center border",
     "text-sm font-medium whitespace-nowrap transition-colors outline-none select-none",

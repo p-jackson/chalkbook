@@ -1,6 +1,3 @@
-//! `/signup?invite=<code>`: creating an account with an invite code, which
-//! logs the new user in.
-
 use domain::{
     account::{self, Email, EmailError, PASSWORD_MAX_CHARS, PASSWORD_MIN_CHARS, PasswordError},
     invite::InviteCode,
@@ -38,7 +35,6 @@ struct SignupForm {
     password: String,
 }
 
-/// What the form shows: the values to keep and the error beside each field.
 #[derive(Default)]
 struct Errors {
     invite: Option<&'static str>,
@@ -62,14 +58,12 @@ async fn sign_up(cx: &Cx, Form(form): Form<SignupForm>) -> Result<impl View> {
     let invite = InviteCode::parse(&form.invite);
     let email = Email::parse(&form.email);
     let password = account::check_new_password(&form.password);
-    // Checked now so a bad code shows beside any other error; it's checked
-    // again when it's used up.
-    let invite_usable = match &invite {
+    let invite_usable_so_far = match &invite {
         Some(code) => db::invites::is_usable(pool(cx), &code.hash(), auth::clock(cx).now()).await?,
         None => false,
     };
     let mut errors = Errors {
-        invite: (!invite_usable).then_some(INVITE_INVALID),
+        invite: (!invite_usable_so_far).then_some(INVITE_INVALID),
         email: email.as_ref().err().map(|error| match error {
             EmailError::Malformed => EMAIL_MALFORMED,
             EmailError::TooLong => EMAIL_TOO_LONG,
@@ -84,7 +78,7 @@ async fn sign_up(cx: &Cx, Form(form): Form<SignupForm>) -> Result<impl View> {
         }),
     };
     if let (Some(invite), true, Ok(email), None) =
-        (&invite, invite_usable, &email, &errors.password)
+        (&invite, invite_usable_so_far, &email, &errors.password)
     {
         match create_account(cx, invite, email, form.password).await? {
             Created::Yes(user) => {
@@ -111,16 +105,12 @@ enum Created {
     EmailTaken,
 }
 
-/// Creates the user and uses up the invite in one write transaction. The
-/// invite is checked first, so only someone holding a valid one learns
-/// whether an email is registered.
 async fn create_account(
     cx: &Cx,
     invite: &InviteCode,
     email: &Email,
     password: String,
 ) -> Result<Created> {
-    // Hashed before the transaction, so the write lock isn't held for it.
     let password_hash = auth::hash_password(password).await?;
     let now = auth::clock(cx).now();
     let mut tx = db::write_tx(pool(cx)).await?;

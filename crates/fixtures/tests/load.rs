@@ -1,5 +1,3 @@
-//! Loading fixtures into a database, the way the CLI and tests do.
-
 #![expect(
     clippy::unwrap_used,
     reason = "test helpers outside #[test] fns fail the test by panicking"

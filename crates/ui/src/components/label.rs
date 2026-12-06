@@ -6,8 +6,6 @@ use topcoat::{
 
 use crate::examples::Example;
 
-/// Classes that align label content and reflect the disabled state of a nearby or
-/// nested control.
 const LABEL: StaticClass = class!(
     "flex items-center gap-2 text-sm leading-none font-medium select-none",
     "peer-disabled:pointer-events-none peer-disabled:opacity-50",

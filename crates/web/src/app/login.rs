@@ -1,5 +1,3 @@
-//! `/login?next=<local path>`: the login form, and the POST that checks it.
-
 use serde::Deserialize;
 use topcoat::{
     Result,
@@ -19,8 +17,7 @@ use ui::{
 
 use crate::{app::signup, auth};
 
-/// The only error logging in shows, whatever went wrong.
-const INCORRECT: &str = "Email or password is incorrect";
+const ANY_LOGIN_FAILURE: &str = "Email or password is incorrect";
 
 #[query_params]
 struct LoginQuery {
@@ -78,7 +75,7 @@ async fn login_screen(
                 stack(
                     gap: Gap::Lg,
                     if failed {
-                        alert(variant: AlertVariant::Destructive, attrs: attributes! { role="alert" }, (INCORRECT))
+                        alert(variant: AlertVariant::Destructive, attrs: attributes! { role="alert" }, (ANY_LOGIN_FAILURE))
                     }
                     text_field(
                         label: "Email",

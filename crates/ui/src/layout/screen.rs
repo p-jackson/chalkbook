@@ -1,5 +1,3 @@
-//! `screen`: the frame of a whole page.
-
 use topcoat::{
     Result,
     context::Cx,

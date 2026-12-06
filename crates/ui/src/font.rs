@@ -1,10 +1,3 @@
-//! Geist, the theme's font, served by the app itself.
-//!
-//! The iPhone's system font doesn't exist in the Linux container that makes the
-//! visual baselines, so the app brings its own (ADR 0005). The file is pinned
-//! to a Fontsource release, downloaded when the asset bundle is built and served
-//! from the bundle, never from a CDN at runtime.
-
 use topcoat::{
     asset::asset,
     font::{Font, font},

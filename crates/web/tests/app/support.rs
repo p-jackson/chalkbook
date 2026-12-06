@@ -1,6 +1,3 @@
-//! In-process test harness: the real router over a fresh, migrated database,
-//! driven with `Router::handle`. No server, no browser.
-
 use std::{
     collections::BTreeMap,
     path::PathBuf,
@@ -16,19 +13,16 @@ use topcoat::{
     router::{Body, Router, StatusCode, request::Request, to_bytes},
 };
 
-/// 2026-01-05T09:00:00Z, a Monday: the fixtures' "now".
 pub(crate) const NOW: Instant = fixtures::NOW;
 
 pub(crate) const HOUR_MILLIS: i64 = 60 * 60 * 1000;
 pub(crate) const DAY_MILLIS: i64 = 24 * HOUR_MILLIS;
 
-/// `NOW` moved by `millis`.
 pub(crate) fn now_plus(millis: i64) -> Instant {
     Instant::from_unix_millis(NOW.unix_millis() + millis)
 }
 
 pub(crate) struct TestApp {
-    /// Rebuilt by [`TestApp::set_now`] to move the clock.
     router: Mutex<Router>,
     pub(crate) pool: db::Pool,
     _dir: TempDir,
@@ -47,14 +41,12 @@ impl TestResponse {
         Html::parse_document(&self.body)
     }
 
-    /// The text of the first element matching `selector`, trimmed.
     pub(crate) fn text(&self, selector: &str) -> Option<String> {
         let html = self.html();
         let found = html.select(&select(selector)).next()?;
         Some(found.text().collect::<String>().trim().to_owned())
     }
 
-    /// The `value` of the first element matching `selector`.
     pub(crate) fn value(&self, selector: &str) -> Option<String> {
         let html = self.html();
         let found = html.select(&select(selector)).next()?;
@@ -80,18 +72,15 @@ impl TestApp {
         }
     }
 
-    /// Freezes the clock at `now` for later requests. The database stays.
     pub(crate) fn set_now(&self, now: Instant) {
         *self.router.lock().unwrap() = web::router(self.pool.clone(), Clock::Frozen(now), assets());
     }
 
-    /// Loads the named fixture under a new user called `user`.
     pub(crate) async fn load(&self, fixture: &str, user: &str) -> fixtures::Handle {
         let named = fixtures::find(fixture).unwrap();
         (named.build)(NOW, user).load(&self.pool).await.unwrap()
     }
 
-    /// A browser with no cookies yet.
     pub(crate) fn client(&self) -> TestClient<'_> {
         TestClient {
             app: self,
@@ -99,7 +88,6 @@ impl TestApp {
         }
     }
 
-    /// A cookie-less GET.
     pub(crate) async fn get(&self, path: &str) -> TestResponse {
         self.client().get(path).await
     }
@@ -133,15 +121,12 @@ impl TestApp {
     }
 }
 
-/// A browser: it keeps the cookies responses set and sends them back. It
-/// doesn't follow redirects.
 pub(crate) struct TestClient<'a> {
     app: &'a TestApp,
     cookies: Mutex<BTreeMap<String, String>>,
 }
 
 impl<'a> TestClient<'a> {
-    /// A browser logged in as the fixture's user, through the real login form.
     pub(crate) async fn logged_in(app: &'a TestApp, handle: &fixtures::Handle) -> Self {
         let client = app.client();
         let response = client
@@ -157,7 +142,6 @@ impl<'a> TestClient<'a> {
         client
     }
 
-    /// Another browser holding this one's cookies as they are now.
     pub(crate) fn copy(&self) -> Self {
         Self {
             app: self.app,
@@ -169,12 +153,10 @@ impl<'a> TestClient<'a> {
         self.send("GET", path, &[], Body::empty()).await
     }
 
-    /// POSTs `fields` as a form, the way a browser submits one.
     pub(crate) async fn post_form(&self, path: &str, fields: &[(&str, &str)]) -> TestResponse {
         self.post_form_with(path, fields, &[]).await
     }
 
-    /// [`post_form`](Self::post_form) with extra request headers.
     pub(crate) async fn post_form_with(
         &self,
         path: &str,
@@ -183,7 +165,7 @@ impl<'a> TestClient<'a> {
     ) -> TestResponse {
         let body = fields
             .iter()
-            .map(|(name, value)| format!("{}={}", form_encode(name), form_encode(value)))
+            .map(|(name, value)| format!("{}={}", form_urlencode(name), form_urlencode(value)))
             .collect::<Vec<_>>()
             .join("&");
         let mut headers = headers.to_vec();
@@ -191,8 +173,6 @@ impl<'a> TestClient<'a> {
         self.send("POST", path, &headers, Body::from(body)).await
     }
 
-    /// Sends a request carrying this browser's cookies, and keeps the cookies
-    /// the response sets.
     pub(crate) async fn send(
         &self,
         method: &str,
@@ -234,8 +214,7 @@ impl<'a> TestClient<'a> {
     }
 }
 
-/// `application/x-www-form-urlencoded` encoding of one name or value.
-fn form_encode(text: &str) -> String {
+fn form_urlencode(text: &str) -> String {
     text.bytes()
         .map(|byte| match byte {
             b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'.' | b'_' | b'*' => {
@@ -247,9 +226,6 @@ fn form_encode(text: &str) -> String {
         .collect()
 }
 
-/// The asset bundle for this test binary, built once per process the same way
-/// `topcoat asset bundle` builds one for the real binary: by scanning the
-/// executable for `asset!` declarations.
 fn assets() -> AssetBundle {
     static DIR: OnceLock<PathBuf> = OnceLock::new();
     let dir = DIR.get_or_init(|| {

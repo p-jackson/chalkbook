@@ -1,5 +1,3 @@
-//! `db::connect`, `db::migrate` and `db::write_tx`.
-
 #![expect(
     clippy::unwrap_used,
     reason = "test helpers outside #[test] fns fail the test by panicking"
@@ -12,8 +10,6 @@ use sqlx::{
     sqlite::{SqliteConnectOptions, SqlitePool},
 };
 
-/// Reads a pragma through its table-valued function, whose column is usually
-/// named after it (`busy_timeout`'s is `timeout`).
 async fn pragma(pool: &SqlitePool, name: &str, column: &str) -> String {
     #[expect(
         clippy::disallowed_methods,

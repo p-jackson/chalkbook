@@ -1,6 +1,4 @@
-//! `db::users`.
-
-use crate::support::{NOW, PASSWORD_HASH, TestDb};
+use crate::support::{NOW, TestDb, WELL_FORMED_PASSWORD_HASH};
 use db::users::{self, Credentials, NewUser};
 use domain::account::Email;
 
@@ -21,7 +19,7 @@ async fn a_created_user_can_be_found_by_email() {
         found,
         Some(Credentials {
             user,
-            password_hash: PASSWORD_HASH.to_owned()
+            password_hash: WELL_FORMED_PASSWORD_HASH.to_owned()
         })
     );
     assert_eq!(
@@ -39,12 +37,22 @@ async fn a_taken_email_is_reported_and_the_transaction_carries_on() {
     db.user("me@example.com").await;
 
     let mut tx = db::write_tx(&db.pool).await.unwrap();
-    let taken = users::create(&mut tx, &email("Me@Example.com"), PASSWORD_HASH, NOW)
-        .await
-        .unwrap();
-    let other = users::create(&mut tx, &email("you@example.com"), PASSWORD_HASH, NOW)
-        .await
-        .unwrap();
+    let taken = users::create(
+        &mut tx,
+        &email("Me@Example.com"),
+        WELL_FORMED_PASSWORD_HASH,
+        NOW,
+    )
+    .await
+    .unwrap();
+    let other = users::create(
+        &mut tx,
+        &email("you@example.com"),
+        WELL_FORMED_PASSWORD_HASH,
+        NOW,
+    )
+    .await
+    .unwrap();
     tx.commit().await.unwrap();
 
     assert_eq!(taken, NewUser::EmailTaken);
@@ -90,9 +98,14 @@ async fn a_rolled_back_user_is_not_created() {
     let db = TestDb::new().await;
 
     let mut tx = db::write_tx(&db.pool).await.unwrap();
-    users::create(&mut tx, &email("me@example.com"), PASSWORD_HASH, NOW)
-        .await
-        .unwrap();
+    users::create(
+        &mut tx,
+        &email("me@example.com"),
+        WELL_FORMED_PASSWORD_HASH,
+        NOW,
+    )
+    .await
+    .unwrap();
     tx.rollback().await.unwrap();
 
     assert_eq!(

@@ -1,11 +1,3 @@
-//! In-process tests: every page, form and route through the real router, with
-//! the document shell, `/healthz` and `/_playground` here and the account
-//! pages in their own modules.
-//!
-//! `cargo xtask check` also runs this binary built without `test-support`, as
-//! the production binary is, to check that the playground isn't there and the
-//! session cookie is `__Host-session` with `Secure`.
-
 #![expect(
     clippy::unwrap_used,
     reason = "test helpers outside #[test] fns fail the test by panicking"
@@ -147,7 +139,6 @@ async fn unknown_paths_are_not_found() {
     assert_eq!(app.get("/nope").await.status, StatusCode::NOT_FOUND);
 }
 
-/// `/_playground`, which only `test-support` builds serve.
 #[cfg(feature = "test-support")]
 mod playground {
     use super::*;

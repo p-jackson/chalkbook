@@ -1,7 +1,3 @@
-//! Chalkbook's web app: module-routed pages and layouts, shards, procedures,
-//! auth and the `chalkbook` CLI. Pages load data and compose `ui` components;
-//! they never style anything themselves (ADR 0003).
-
 use domain::{clock::Clock, login::LOGIN_LIFETIME};
 use topcoat::{
     asset::{AssetBundle, RouterBuilderAssetExt},
@@ -24,12 +20,9 @@ pub fn router(pool: db::Pool, clock: Clock, assets: AssetBundle) -> Router {
     let routes = app::routes()
         .with(pool)
         .with(clock)
-        // The cookie's Max-Age. Logins' real expiry is in `db::logins`.
         .with(SessionLifetime(LOGIN_LIFETIME))
         .assets(assets)
         .font(ui::font::GEIST)
-        // The most recently added layer runs first: the runtime turns a page
-        // rerun into a GET before the cookie layer and the app see it.
         .layer(CookieLayer::new())
         .layer(RuntimeLayer::new());
     #[cfg(feature = "test-support")]
@@ -42,7 +35,6 @@ pub fn router(pool: db::Pool, clock: Clock, assets: AssetBundle) -> Router {
     routes.build()
 }
 
-/// The database pool every request shares.
 fn pool(cx: &Cx) -> &db::Pool {
     context(cx)
 }

@@ -19,7 +19,6 @@ pub enum AlertVariant {
 }
 
 impl AlertVariant {
-    /// Classes for the variant's border and text colors.
     fn classes(self) -> StaticClass {
         match self {
             Self::Neutral => class!("border-border text-foreground"),
@@ -28,11 +27,6 @@ impl AlertVariant {
     }
 }
 
-/// Classes for the alert layout.
-///
-/// Changed from the registry's copy: its grid had an icon column sized with
-/// arbitrary values (`grid-cols-[0_1fr]`), which the theme-tokens rule forbids
-/// (ADR 0003), and nothing here uses icons yet.
 const BASE: StaticClass =
     class!("flex w-full flex-col gap-1 rounded-lg border bg-background px-4 py-3 text-sm",);
 
@@ -41,6 +35,11 @@ const BASE: StaticClass =
 /// Use `variant` to choose its style. Pass an `alert_title` and an
 /// `alert_description`, or plain text, as children. `attrs` are forwarded to
 /// the `<div>`, with extra classes added to its classes.
+///
+/// It has no `role="alert"`, which interrupts a screen reader the moment the
+/// element appears: that suits a message arriving during the visit, not one
+/// rendered with the page. Pass it among the `attrs` where that is what you
+/// want.
 ///
 /// ```ignore
 /// view! {
@@ -64,10 +63,6 @@ pub async fn alert(
     #[default]
     child: Child<'_>,
 ) -> Result<impl View> {
-    // `role="alert"` is deliberately absent: it interrupts a screen reader
-    // the moment the element appears, which suits a message arriving during
-    // the visit, not one rendered with the page. Pass it among the `attrs`
-    // where that is what you want.
     Ok(view! {
         <div class=(class!(BASE, variant.classes(), attrs.remove("class"))) (attrs)>
             (child)

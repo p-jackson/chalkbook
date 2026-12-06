@@ -1,5 +1,3 @@
-//! Users: the owner of every other row. Created at sign-up, and by fixtures.
-
 use domain::{account::Email, model::Instant, model::UserId};
 
 use crate::{Error, Pool, WriteTx};

@@ -1,5 +1,3 @@
-//! `section`: a titled group of content within a screen.
-
 use topcoat::{
     Result,
     context::Cx,

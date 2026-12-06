@@ -1,5 +1,3 @@
-//! `stack`: children one above the other.
-
 use topcoat::{
     Result,
     context::Cx,

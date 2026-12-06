@@ -1,5 +1,3 @@
-//! The `chalkbook` binary.
-
 use tracing_subscriber::EnvFilter;
 
 #[tokio::main]

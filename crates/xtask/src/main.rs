@@ -1,10 +1,3 @@
-//! Chalkbook's task runner.
-//!
-//! `cargo xtask check` is the single verification command: "done" means it
-//! passed. Its steps run in order, the first failure stops the run, and none can
-//! be skipped. `lint`, `test` and `e2e` run parts of it, for iterating only.
-//! `pr-shots` prepares a PR's screenshots and checks nothing.
-
 #![expect(
     clippy::print_stderr,
     reason = "a task runner reports progress on stderr"
@@ -20,6 +13,7 @@ use anyhow::{Context as _, bail, ensure};
 use clap::{Parser, Subcommand, ValueEnum};
 
 mod browser_container;
+mod comments;
 mod git;
 mod migrations;
 mod pr_shots;
@@ -33,43 +27,75 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Task {
-    /// The whole verification gate, every step in order. "Done" means this passed.
-    Check,
-    /// Iterate: rustfmt, clippy, and the e2e type check and eslint.
+    #[command(
+        about = "The whole verification gate, every step in order. \"Done\" means this passed"
+    )]
+    Check {
+        #[arg(
+            long,
+            help = "List the comments this branch adds instead of failing on them. Only a human passes this."
+        )]
+        allow_comments: bool,
+    },
+    #[command(about = "Iterate: rustfmt, new comments, clippy, and the e2e type check and eslint")]
     Lint,
-    /// Iterate: the Rust tests (domain, db, web in-process, boundaries).
+    #[command(
+        about = "Only the gate's new-comments step. CI runs it as its own workflow, which reruns \
+                 when the `allow-comments` label changes"
+    )]
+    Comments {
+        #[arg(
+            long,
+            help = "List the comments this branch adds instead of failing on them. Only a human passes this."
+        )]
+        allow_comments: bool,
+    },
+    #[command(about = "Iterate: the Rust tests (domain, db, web in-process, boundaries)")]
     Test,
-    /// Iterate: build chalkbook and run Playwright.
+    #[command(about = "Iterate: build chalkbook and run Playwright")]
     E2e {
-        /// Run only this Playwright project.
-        #[arg(long)]
+        #[arg(long, help = "Run only this Playwright project")]
         project: Option<Project>,
-        /// Regenerate `@visual` baselines. Review the changed PNGs in the PR.
-        #[arg(long)]
+        #[arg(
+            long,
+            help = "Regenerate `@visual` baselines. Review the changed PNGs in the PR"
+        )]
         update_snapshots: bool,
-        /// Passed on to `playwright test`, after `--`.
-        #[arg(last = true)]
+        #[arg(last = true, help = "Passed on to `playwright test`, after `--`")]
         playwright_args: Vec<String>,
     },
-    /// Serve chalkbook (with `test-support`) on a free port over a fresh
-    /// database in `target/dev/`, with the clock frozen like the e2e tests'.
-    /// For clicking through by hand or with the Playwright MCP. Prints the URL
-    /// as JSON on stdout once it's listening; the server's log goes to stderr.
+    #[command(
+        about = "Serve chalkbook (with `test-support`) on a free port over a fresh database in \
+                 `target/dev/`, with the clock frozen like the e2e tests'. For clicking through \
+                 by hand or with the Playwright MCP. Prints the URL as JSON on stdout once it's \
+                 listening; the server's log goes to stderr"
+    )]
     Dev {
-        /// Load this named fixture first (`chalkbook fixtures list`), and print
-        /// its user's email and password and its handle with the URL.
-        #[arg(long)]
+        #[arg(
+            long,
+            help = "Load this named fixture first (`chalkbook fixtures list`), and print its \
+                    user's email and password and its handle with the URL"
+        )]
         fixture: Option<String>,
-        /// The fixture's user, whose email is `<user>@example.test`.
-        #[arg(long, default_value = "dev", requires = "fixture")]
+        #[arg(
+            long,
+            default_value = "dev",
+            requires = "fixture",
+            help = "The fixture's user, whose email is `<user>@example.test`"
+        )]
         user: String,
     },
-    /// The `@visual` baselines changed since the merge-base with the PR's base
-    /// branch, as before/after pairs in `target/pr-shots/`, with the Screenshots
-    /// markdown and `gh --attach` arguments. Checks nothing.
+    #[command(
+        about = "The `@visual` baselines changed since the merge-base with the PR's base branch, \
+                 as before/after pairs in `target/pr-shots/`, with the Screenshots markdown and \
+                 `gh --attach` arguments. Checks nothing"
+    )]
     PrShots {
-        /// The branch the PR merges into: `main`, or the branch below it in a stack.
-        #[arg(long, default_value = "main")]
+        #[arg(
+            long,
+            default_value = "main",
+            help = "The branch the PR merges into: `main`, or the branch below it in a stack"
+        )]
         base: String,
     },
 }
@@ -89,58 +115,65 @@ impl Project {
     }
 }
 
-/// One step of `cargo xtask check`.
 struct Step {
     name: &'static str,
-    run: fn(&Workspace) -> anyhow::Result<()>,
+    run: fn(&Workspace, Options) -> anyhow::Result<()>,
 }
 
-/// The gate, in order (Verification gate and testing strategy, #13).
-const CHECK: [Step; 8] = [
+#[derive(Clone, Copy)]
+struct Options {
+    allow_comments: bool,
+}
+
+const CHECK: [Step; 9] = [
     Step {
         name: "rustfmt",
-        run: fmt,
+        run: |workspace, _| fmt(workspace),
+    },
+    Step {
+        name: "new comments",
+        run: |workspace, options| new_comments(workspace, options.allow_comments),
     },
     Step {
         name: "clippy",
-        run: clippy,
+        run: |workspace, _| clippy(workspace),
     },
     Step {
         name: "cargo deny",
-        run: deny,
+        run: |workspace, _| deny(workspace),
     },
     Step {
         name: "production build",
-        run: production_build,
+        run: |workspace, _| production_build(workspace),
     },
     Step {
         name: "migrations and sqlx metadata",
-        run: sqlx_prepare_check,
+        run: |workspace, _| sqlx_prepare_check(workspace),
     },
     Step {
         name: "Rust tests",
-        run: rust_tests,
+        run: |workspace, _| rust_tests(workspace),
     },
     Step {
         name: "e2e type check and eslint",
-        run: e2e_lint,
+        run: |workspace, _| e2e_lint(workspace),
     },
     Step {
         name: "Playwright",
-        run: |workspace| e2e(workspace, None, false, &[]),
+        run: |workspace, _| e2e(workspace, None, false, &[]),
     },
 ];
 
 fn main() -> anyhow::Result<()> {
     let workspace = Workspace::locate()?;
     match Cli::parse().command {
-        Task::Check => {
-            // Fail now, not after seven steps: the last one needs Docker.
+        Task::Check { allow_comments } => {
+            let options = Options { allow_comments };
             browser_container::require_docker()?;
             for (index, step) in CHECK.iter().enumerate() {
                 let number = index + 1;
                 eprintln!("\n==> [{number}/{}] {}", CHECK.len(), step.name);
-                (step.run)(&workspace)
+                (step.run)(&workspace, options)
                     .with_context(|| format!("step {number} ({}) failed", step.name))?;
             }
             eprintln!("\n==> cargo xtask check passed");
@@ -148,6 +181,7 @@ fn main() -> anyhow::Result<()> {
         }
         Task::Lint => {
             fmt(&workspace)?;
+            new_comments(&workspace, false)?;
             clippy(&workspace)?;
             e2e_lint(&workspace)
         }
@@ -158,11 +192,11 @@ fn main() -> anyhow::Result<()> {
             playwright_args,
         } => e2e(&workspace, project, update_snapshots, &playwright_args),
         Task::Dev { fixture, user } => dev(&workspace, fixture.as_deref(), &user),
+        Task::Comments { allow_comments } => new_comments(&workspace, allow_comments),
         Task::PrShots { base } => pr_shots::run(&workspace.root, &workspace.target, &base),
     }
 }
 
-/// Paths the tasks work with.
 struct Workspace {
     root: PathBuf,
     target: PathBuf,
@@ -197,7 +231,6 @@ impl Workspace {
     }
 }
 
-/// Runs `command`, failing if it can't start or exits unsuccessfully.
 fn run(command: &mut Command) -> anyhow::Result<()> {
     let description = format!("{command:?}");
     let status = command
@@ -207,7 +240,6 @@ fn run(command: &mut Command) -> anyhow::Result<()> {
     Ok(())
 }
 
-/// Fails with the install command when a cargo subcommand is missing.
 fn require_cargo_tool(
     workspace: &Workspace,
     subcommand: &str,
@@ -227,6 +259,13 @@ fn require_cargo_tool(
 
 fn fmt(workspace: &Workspace) -> anyhow::Result<()> {
     run(workspace.cargo().args(["fmt", "--all", "--check"]))
+}
+
+fn new_comments(workspace: &Workspace, allow: bool) -> anyhow::Result<()> {
+    let base_branch = std::env::var("GITHUB_BASE_REF")
+        .ok()
+        .filter(|branch| !branch.is_empty());
+    comments::check(&workspace.root, base_branch.as_deref(), allow)
 }
 
 fn clippy(workspace: &Workspace) -> anyhow::Result<()> {
@@ -250,15 +289,12 @@ fn deny(workspace: &Workspace) -> anyhow::Result<()> {
     run(workspace.cargo().args(["deny", "check"]))
 }
 
-/// The production build (no `test-support`) compiles.
 fn production_build(workspace: &Workspace) -> anyhow::Result<()> {
     run(workspace
         .cargo()
         .args(["check", "-p", "web", "--no-default-features"]))
 }
 
-/// No merged migration changed, and `.sqlx/` matches the queries, checked
-/// against a scratch database built from the migrations.
 fn sqlx_prepare_check(workspace: &Workspace) -> anyhow::Result<()> {
     migrations::check_unchanged_since_main(&workspace.root)?;
 
@@ -303,8 +339,10 @@ fn rust_tests(workspace: &Workspace) -> anyhow::Result<()> {
     run(workspace
         .cargo()
         .args(["test", "--workspace", "--all-features"]))?;
-    // The in-process app tests again, built as production is: without
-    // `test-support`, so they check that `/_playground` isn't there.
+    app_tests_built_as_production(workspace)
+}
+
+fn app_tests_built_as_production(workspace: &Workspace) -> anyhow::Result<()> {
     run(workspace.cargo().args([
         "test",
         "-p",
@@ -334,8 +372,7 @@ fn e2e(
     npm_install(workspace)?;
     let chalkbook = build_chalkbook(workspace)?;
     run(workspace.npx().args(["playwright", "install", "webkit"]))?;
-    // Kept until Playwright exits; dropping it removes the container.
-    let container = if visual {
+    let container_kept_until_playwright_exits = if visual {
         Some(browser_container::BrowserContainer::start(
             &workspace.e2e_dir(),
         )?)
@@ -347,7 +384,7 @@ fn e2e(
     command
         .args(["playwright", "test"])
         .env("CHALKBOOK_BIN", &chalkbook);
-    if let Some(container) = &container {
+    if let Some(container) = &container_kept_until_playwright_exits {
         command.env("CHALKBOOK_VISUAL_WS_ENDPOINT", &container.endpoint);
     }
     if let Some(project) = project {
@@ -360,7 +397,6 @@ fn e2e(
     run(&mut command)
 }
 
-/// Installs e2e's npm packages when `package-lock.json` changed since the last install.
 fn npm_install(workspace: &Workspace) -> anyhow::Result<()> {
     let e2e = workspace.e2e_dir();
     let modified = |path: PathBuf| {
@@ -378,8 +414,6 @@ fn npm_install(workspace: &Workspace) -> anyhow::Result<()> {
     run(Command::new("npm").arg("ci").current_dir(e2e))
 }
 
-/// The e2e tests' frozen "now", 2026-01-05T09:00:00Z: `fixtures::NOW`, and
-/// `FROZEN_NOW` in `e2e/fixtures.ts`.
 const FROZEN_NOW: &str = "1767603600000";
 
 fn dev(workspace: &Workspace, fixture: Option<&str>, user: &str) -> anyhow::Result<()> {
@@ -421,7 +455,6 @@ fn dev(workspace: &Workspace, fixture: Option<&str>, user: &str) -> anyhow::Resu
         .take()
         .context("no stdout from `chalkbook serve`")?;
 
-    // Pass the log through to stderr, and print the JSON once the URL is in it.
     let mut announced = false;
     for line in BufReader::new(log).lines() {
         let line = line?;
@@ -446,7 +479,6 @@ fn dev(workspace: &Workspace, fixture: Option<&str>, user: &str) -> anyhow::Resu
     Ok(())
 }
 
-/// The URL in the server's "listening on http://…" log line.
 fn listening_url(line: &str) -> Option<&str> {
     let (_, rest) = line.split_once("listening on ")?;
     rest.split_whitespace()
@@ -454,14 +486,11 @@ fn listening_url(line: &str) -> Option<&str> {
         .filter(|url| url.starts_with("http://"))
 }
 
-/// A name no other dev database has: random, from the standard library's
-/// randomly seeded hasher.
 fn random_name() -> String {
     use std::hash::{BuildHasher as _, RandomState};
     format!("{:016x}", RandomState::new().hash_one(std::process::id()))
 }
 
-/// Builds the `chalkbook` binary Playwright runs and bundles its assets next to it.
 fn build_chalkbook(workspace: &Workspace) -> anyhow::Result<PathBuf> {
     run(workspace.cargo().args([
         "build",
@@ -484,4 +513,23 @@ fn build_chalkbook(workspace: &Workspace) -> anyhow::Result<PathBuf> {
         bail!("couldn't bundle chalkbook's assets: {error}");
     }
     Ok(binary)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn frozen_now_is_2026_01_05_at_0900_utc_the_same_as_the_e2e_servers() {
+        assert_eq!(FROZEN_NOW, "1767603600000");
+        let root = Workspace::locate().unwrap().root;
+        let e2e_fixtures = std::fs::read_to_string(root.join("e2e/fixtures.ts")).unwrap();
+        let e2e_now = e2e_fixtures
+            .lines()
+            .find_map(|line| line.strip_prefix("export const FROZEN_NOW = "))
+            .unwrap()
+            .trim_end_matches(';')
+            .replace('_', "");
+        assert_eq!(e2e_now, FROZEN_NOW);
+    }
 }

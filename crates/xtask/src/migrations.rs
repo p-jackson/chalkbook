@@ -1,8 +1,3 @@
-//! A merged migration is never edited (Database schema and migration
-//! conventions, #18): production has already applied it, and a changed checksum
-//! stops the server at startup. So every migration that exists at the merge-base
-//! with `main` must be byte-for-byte the same in the working tree.
-
 use std::path::Path;
 
 use anyhow::{Context as _, bail};
@@ -11,9 +6,6 @@ use crate::git::git;
 
 const MIGRATIONS: &str = "crates/db/migrations";
 
-/// Fails if any `.sql` file in `crates/db/migrations/` that exists at the
-/// merge-base of `HEAD` and `main` was changed, renamed or deleted, including
-/// uncommitted changes.
 pub(crate) fn check_unchanged_since_main(root: &Path) -> anyhow::Result<()> {
     let main = ["origin/main", "main"]
         .into_iter()
@@ -38,16 +30,15 @@ pub(crate) fn check_unchanged_since_main(root: &Path) -> anyhow::Result<()> {
     if !edited.is_empty() {
         bail!(
             "these migrations exist on {main} and were changed or deleted:\n    {}\n\
-             A merged migration is never edited: revert the change and add a new \
-             migration instead (`sqlx migrate add --source {MIGRATIONS} <name>`).",
+             A merged migration is never edited: production has already applied it, \
+             and a changed checksum stops the server at startup. Revert the change and \
+             add a new migration instead (`sqlx migrate add --source {MIGRATIONS} <name>`).",
             edited.join("\n    ")
         );
     }
     Ok(())
 }
 
-/// The `.sql` files `git diff --name-status --no-renames` reports as modified or
-/// deleted. Added files are new migrations, which is how changes should happen.
 fn edited_migrations(name_status: &str) -> Vec<String> {
     name_status
         .lines()
@@ -67,19 +58,11 @@ mod tests {
     use std::fs;
 
     use super::*;
+    use crate::git::test_repo;
 
-    /// A repository whose `main` has one migration, checked out on a branch.
     fn repo() -> tempfile::TempDir {
-        let dir = tempfile::tempdir().unwrap();
+        let dir = test_repo();
         let root = dir.path();
-        for args in [
-            &["init", "--quiet", "--initial-branch", "main"][..],
-            &["config", "user.email", "test@example.test"],
-            &["config", "user.name", "Test"],
-            &["config", "commit.gpgsign", "false"],
-        ] {
-            git(root, args).unwrap();
-        }
         fs::create_dir_all(root.join(MIGRATIONS)).unwrap();
         fs::write(
             root.join(MIGRATIONS).join("20260101000000_users.sql"),
