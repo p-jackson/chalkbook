@@ -29,6 +29,7 @@
   --color-sidebar-ring: var(--sidebar-ring);
   --shadow-xs: var(--shadow-xs);
   --shadow-sm: var(--shadow-sm);
+  --shadow-float: var(--shadow-float);
 }
 
 :root {
@@ -55,6 +56,7 @@
   --sidebar-ring: oklch(0.32 0.02 260);
   --shadow-xs: 0 0 #0000;
   --shadow-sm: 0 0 #0000;
+  --shadow-float: 0 8px 24px -6px oklch(0.24 0.02 260 / 18%);
 }
 
 .dark {
@@ -81,12 +83,32 @@
   --sidebar-ring: oklch(0.6 0.02 260);
   --shadow-xs: 0 0 #0000;
   --shadow-sm: 0 0 #0000;
+  --shadow-float: 0 8px 24px -6px oklch(0 0 0 / 50%);
 }
 
 @utility screen-inset {
   padding-top: max(--spacing(6), env(safe-area-inset-top));
   padding-right: max(--spacing(4), env(safe-area-inset-right));
   padding-bottom: max(--spacing(6), env(safe-area-inset-bottom));
+  padding-left: max(--spacing(4), env(safe-area-inset-left));
+}
+
+/* How far the floating bars sit from the screen's edges. At the bottom it's
+   inside the home indicator's safe area, as iOS's own floating tab bars are,
+   but never closer to the edge than 16px. */
+@utility bar-inset {
+  padding-right: max(--spacing(4), env(safe-area-inset-right));
+  padding-bottom: max(--spacing(4), calc(env(safe-area-inset-bottom) - --spacing(3)));
+  padding-left: max(--spacing(4), env(safe-area-inset-left));
+}
+
+/* A logged-in page's padding: `screen-inset`, but with room at the bottom for
+   the floating bars (`bar-inset` and the bar's 64px) and a gap above them, so
+   the end of the page can scroll clear of them. */
+@utility shell-inset {
+  padding-top: max(--spacing(6), env(safe-area-inset-top));
+  padding-right: max(--spacing(4), env(safe-area-inset-right));
+  padding-bottom: calc(max(--spacing(4), calc(env(safe-area-inset-bottom) - --spacing(3))) + --spacing(22));
   padding-left: max(--spacing(4), env(safe-area-inset-left));
 }
 

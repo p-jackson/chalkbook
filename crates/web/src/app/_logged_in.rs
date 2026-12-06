@@ -1,16 +1,17 @@
 use topcoat::{
     Result,
     context::Cx,
-    router::{Slot, href, layout, page},
-    view::{View, attributes, view},
+    router::{Slot, layout, page},
+    view::{View, view},
 };
-use ui::{
-    components::button::{ButtonVariant, button},
-    layout::{screen::screen, stack::stack},
-    text::note,
-};
+use ui::{blocks::empty_state::empty_state, shell::Tab};
 
-use crate::{app::logout, auth::require_user, pool};
+use crate::{auth::require_user, shell::shell};
+
+pub(crate) mod account;
+pub(crate) mod progress;
+pub(crate) mod sessions;
+pub(crate) mod workouts;
 
 #[layout]
 async fn logged_in_layout(cx: &Cx, slot: Slot<'_>) -> Result<impl View> {
@@ -20,22 +21,13 @@ async fn logged_in_layout(cx: &Cx, slot: Slot<'_>) -> Result<impl View> {
 
 #[page]
 pub(crate) async fn home(cx: &Cx) -> Result<impl View> {
-    let user = require_user(cx).await?;
-    let email = db::users::email(pool(cx), user).await?.unwrap_or_default();
     Ok(view! {
-        screen(
-            title: "Chalkbook",
-            stack(
-                note("Logged in as " (email))
-                <form method="post" action=(href!(logout::log_out))>
-                    stack(
-                        button(
-                            variant: ButtonVariant::Outline,
-                            attrs: attributes! { type="submit" },
-                            "Log out"
-                        )
-                    )
-                </form>
+        shell(
+            title: "Today",
+            tab: Tab::Today,
+            empty_state(
+                title: "No Workouts yet",
+                description: "Once you have a Workout, the next one to do shows up here, ready to begin.",
             )
         )
     })

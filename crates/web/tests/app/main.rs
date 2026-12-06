@@ -5,10 +5,11 @@
 
 mod login;
 mod logout;
+mod shell;
 mod signup;
 mod support;
 
-use support::{TestApp, TestClient, select};
+use support::{TestApp, select};
 use topcoat::router::StatusCode;
 
 #[tokio::test]
@@ -27,31 +28,6 @@ async fn pages_render_inside_the_document_shell() {
             .next()
             .is_some(),
         "no runtime script"
-    );
-}
-
-#[tokio::test]
-async fn home_is_the_logged_in_users_placeholder() {
-    let app = TestApp::new().await;
-    let alice = app.load("user", "alice").await;
-    let client = TestClient::logged_in(&app, &alice).await;
-
-    let response = client.get("/").await;
-
-    assert_eq!(response.status, StatusCode::OK);
-    assert_eq!(response.text("main h1").unwrap(), "Chalkbook");
-    assert_eq!(
-        response.text("main p").unwrap(),
-        "Logged in as alice@example.test"
-    );
-    assert!(
-        response
-            .html()
-            .select(&select(
-                r#"form[method=post][action="/logout"] button[type=submit]"#
-            ))
-            .next()
-            .is_some()
     );
 }
 

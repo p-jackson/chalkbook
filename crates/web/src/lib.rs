@@ -14,6 +14,7 @@ mod auth;
 pub mod cli;
 #[cfg(feature = "test-support")]
 mod playground;
+mod shell;
 
 /// Builds the app's router around an open, migrated database.
 pub fn router(pool: db::Pool, clock: Clock, assets: AssetBundle) -> Router {

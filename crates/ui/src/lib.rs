@@ -27,8 +27,16 @@ pub mod examples;
 /// when the asset bundle is built and served from the bundle, never from a CDN
 /// at runtime.
 pub mod font;
+/// The app's icons: Lucide outlines (ISC licence), copied in by hand so the
+/// build downloads nothing.
+pub mod icons;
 /// Layout primitives. Pages in `web` arrange their content with these and never
 /// with classes, so every spacing and alignment choice is a variant here.
 pub mod layout;
+/// The logged-in app's navigation shell, from Prototype: app shell and
+/// navigation (#21), variant D: a page header, and floating at the bottom a
+/// tab bar with, on drill-down pages, a back button beside it. `web` decides
+/// which tab a page belongs to and where its links go.
+pub mod shell;
 /// Text that isn't a heading or a control: notes and links within them.
 pub mod text;
