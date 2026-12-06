@@ -2,9 +2,11 @@
 
 ## Verification
 
-`cargo xtask check` is the single gate: "done" means it passed. Its 8 steps run in order and none can be skipped. Use `cargo xtask lint` / `test` / `e2e [--project functional|visual] [--update-snapshots]` only while iterating.
+`cargo xtask check` is the single gate: "done" means it passed. Its 9 steps run in order and none can be skipped. Use `cargo xtask lint` / `test` / `e2e [--project functional|visual] [--update-snapshots]` only while iterating.
 
 The gate needs Docker: the `visual` project's browser runs in the pinned Playwright container (ADR 0005). Regenerate baselines only with `cargo xtask e2e --update-snapshots`, never from a native browser.
+
+Don't add comments: the gate fails on them (README, "No comments"). When it does, remove the comment, or move what it said into a name, a test, an ADR, `GLOSSARY.md` or the issue. `///` is only for public API docs on items a library crate exposes. Never pass `--allow-comments` and never add the `allow-comments` label: only a human approves a comment.
 
 Every `ui` component has named examples in an `EXAMPLES` list chained into `ui::examples::all()`. Each gets a page on `/_playground` and a `@visual` baseline automatically.
 

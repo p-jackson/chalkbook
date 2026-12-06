@@ -11,6 +11,7 @@ license = "GPL-2.0-or-later"
 
 [workspace.dependencies]
 # Workspace crates
+boundaries = { path = "crates/boundaries" }
 db = { path = "crates/db" }
 domain = { path = "crates/domain" }
 fixtures = { path = "crates/fixtures" }

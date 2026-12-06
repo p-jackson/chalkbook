@@ -235,6 +235,7 @@ dependencies = [
  "ignore",
  "proc-macro2",
  "syn 2.0.119",
+ "tempfile",
 ]
 
 [[package]]
@@ -3638,6 +3639,7 @@ name = "xtask"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "boundaries",
  "clap",
  "serde_json",
  "tempfile",

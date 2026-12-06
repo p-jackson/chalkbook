@@ -20,6 +20,7 @@ use anyhow::{Context as _, bail, ensure};
 use clap::{Parser, Subcommand, ValueEnum};
 
 mod browser_container;
+mod comments;
 mod git;
 mod migrations;
 mod pr_shots;
@@ -34,7 +35,13 @@ struct Cli {
 #[derive(Subcommand)]
 enum Task {
     /// The whole verification gate, every step in order. "Done" means this passed.
-    Check,
+    Check {
+        #[arg(
+            long,
+            help = "List the comments this branch adds instead of failing on them. Only a human passes this."
+        )]
+        allow_comments: bool,
+    },
     /// Iterate: rustfmt, clippy, and the e2e type check and eslint.
     Lint,
     /// Iterate: the Rust tests (domain, db, web in-process, boundaries).
@@ -92,55 +99,65 @@ impl Project {
 /// One step of `cargo xtask check`.
 struct Step {
     name: &'static str,
-    run: fn(&Workspace) -> anyhow::Result<()>,
+    run: fn(&Workspace, Options) -> anyhow::Result<()>,
+}
+
+#[derive(Clone, Copy)]
+struct Options {
+    allow_comments: bool,
 }
 
 /// The gate, in order (Verification gate and testing strategy, #13).
-const CHECK: [Step; 8] = [
+const CHECK: [Step; 9] = [
     Step {
         name: "rustfmt",
-        run: fmt,
+        run: |workspace, _| fmt(workspace),
+    },
+    Step {
+        name: "new comments",
+        run: |workspace, options| new_comments(workspace, options.allow_comments),
     },
     Step {
         name: "clippy",
-        run: clippy,
+        run: |workspace, _| clippy(workspace),
     },
     Step {
         name: "cargo deny",
-        run: deny,
+        run: |workspace, _| deny(workspace),
     },
     Step {
         name: "production build",
-        run: production_build,
+        run: |workspace, _| production_build(workspace),
     },
     Step {
         name: "migrations and sqlx metadata",
-        run: sqlx_prepare_check,
+        run: |workspace, _| sqlx_prepare_check(workspace),
     },
     Step {
         name: "Rust tests",
-        run: rust_tests,
+        run: |workspace, _| rust_tests(workspace),
     },
     Step {
         name: "e2e type check and eslint",
-        run: e2e_lint,
+        run: |workspace, _| e2e_lint(workspace),
     },
     Step {
         name: "Playwright",
-        run: |workspace| e2e(workspace, None, false, &[]),
+        run: |workspace, _| e2e(workspace, None, false, &[]),
     },
 ];
 
 fn main() -> anyhow::Result<()> {
     let workspace = Workspace::locate()?;
     match Cli::parse().command {
-        Task::Check => {
+        Task::Check { allow_comments } => {
+            let options = Options { allow_comments };
             // Fail now, not after seven steps: the last one needs Docker.
             browser_container::require_docker()?;
             for (index, step) in CHECK.iter().enumerate() {
                 let number = index + 1;
                 eprintln!("\n==> [{number}/{}] {}", CHECK.len(), step.name);
-                (step.run)(&workspace)
+                (step.run)(&workspace, options)
                     .with_context(|| format!("step {number} ({}) failed", step.name))?;
             }
             eprintln!("\n==> cargo xtask check passed");
@@ -148,6 +165,7 @@ fn main() -> anyhow::Result<()> {
         }
         Task::Lint => {
             fmt(&workspace)?;
+            new_comments(&workspace, false)?;
             clippy(&workspace)?;
             e2e_lint(&workspace)
         }
@@ -227,6 +245,13 @@ fn require_cargo_tool(
 
 fn fmt(workspace: &Workspace) -> anyhow::Result<()> {
     run(workspace.cargo().args(["fmt", "--all", "--check"]))
+}
+
+fn new_comments(workspace: &Workspace, allow: bool) -> anyhow::Result<()> {
+    let base_branch = std::env::var("GITHUB_BASE_REF")
+        .ok()
+        .filter(|branch| !branch.is_empty());
+    comments::check(&workspace.root, base_branch.as_deref(), allow)
 }
 
 fn clippy(workspace: &Workspace) -> anyhow::Result<()> {

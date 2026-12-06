@@ -33,15 +33,22 @@ On first run it installs the npm packages and Playwright's WebKit. If a cargo to
 `cargo xtask check` is the single verification command: work is done when it passes. Its steps run in this order, the first failure stops the run, and none can be skipped:
 
 1. `cargo fmt --check`
-2. clippy, with warnings as errors
-3. `cargo deny check` (advisories, bans, licences, sources)
-4. the production build (`web` without `test-support`)
-5. migrations: none merged into `main` has changed, and `.sqlx/` matches the queries
-6. the Rust tests: domain, db, web in-process, and the `boundaries` rules
-7. `tsc` and eslint in `e2e/`
-8. Playwright: `functional` in native WebKit, and `visual` (the `@visual` screenshot baselines) with its browser in the pinned Playwright container
+2. new comments: the branch adds none (see below)
+3. clippy, with warnings as errors
+4. `cargo deny check` (advisories, bans, licences, sources)
+5. the production build (`web` without `test-support`)
+6. migrations: none merged into `main` has changed, and `.sqlx/` matches the queries
+7. the Rust tests: domain, db, web in-process, and the `boundaries` rules
+8. `tsc` and eslint in `e2e/`
+9. Playwright: `functional` in native WebKit, and `visual` (the `@visual` screenshot baselines) with its browser in the pinned Playwright container
 
 It checks that Docker is running before step 1. For quicker loops while you work, use `cargo xtask lint`, `cargo xtask test` and `cargo xtask e2e [--project functional|visual]`. Only `--project functional` works without Docker.
+
+## No comments
+
+Names, types, tests, ADRs, `GLOSSARY.md` and issues carry the explanations, so step 2 fails when the branch adds a comment to Rust, `e2e/` TypeScript, SQL, TOML, CSS or `.github/` YAML. The one exception is `///` (or `/** */`) on an item a library crate exposes publicly: a `pub` item reachable from its `src/lib.rs` through `pub` modules or `pub use`, and its `pub` fields and variants. Write those as public API docs.
+
+It only looks at lines added since the merge-base with `main`, or with the PR's base branch in CI, so a comment that was approved once stays approved. To approve one, a human passes `cargo xtask check --allow-comments`, which lists the new comments instead of failing, or adds the `allow-comments` label to the PR, which makes CI pass the flag. Agents never do either.
 
 ## Visual baselines
 

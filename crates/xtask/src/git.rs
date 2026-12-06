@@ -25,3 +25,17 @@ pub(crate) fn git_bytes(root: &Path, args: &[&str]) -> anyhow::Result<Vec<u8>> {
     }
     Ok(output.stdout)
 }
+
+#[cfg(test)]
+pub(crate) fn test_repo() -> tempfile::TempDir {
+    let dir = tempfile::tempdir().unwrap();
+    for args in [
+        &["init", "--quiet", "--initial-branch", "main"][..],
+        &["config", "user.email", "test@example.test"],
+        &["config", "user.name", "Test"],
+        &["config", "commit.gpgsign", "false"],
+    ] {
+        git(dir.path(), args).unwrap();
+    }
+    dir
+}

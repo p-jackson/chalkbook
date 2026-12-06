@@ -67,19 +67,12 @@ mod tests {
     use std::fs;
 
     use super::*;
+    use crate::git::test_repo;
 
     /// A repository whose `main` has one migration, checked out on a branch.
     fn repo() -> tempfile::TempDir {
-        let dir = tempfile::tempdir().unwrap();
+        let dir = test_repo();
         let root = dir.path();
-        for args in [
-            &["init", "--quiet", "--initial-branch", "main"][..],
-            &["config", "user.email", "test@example.test"],
-            &["config", "user.name", "Test"],
-            &["config", "commit.gpgsign", "false"],
-        ] {
-            git(root, args).unwrap();
-        }
         fs::create_dir_all(root.join(MIGRATIONS)).unwrap();
         fs::write(
             root.join(MIGRATIONS).join("20260101000000_users.sql"),

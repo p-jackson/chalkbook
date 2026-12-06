@@ -19,6 +19,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
+pub mod comments;
 mod files;
 mod get_writes;
 mod runtime;

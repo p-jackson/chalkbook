@@ -8,6 +8,7 @@ on:
 
 permissions:
   contents: read
+  pull-requests: read
 
 concurrency:
   group: check-${{ github.ref }}
@@ -47,7 +48,15 @@ jobs:
       # The visual project's browser runs in the pinned Playwright image, which
       # `cargo xtask` starts with the runner's Docker.
       - name: cargo xtask check
-        run: cargo xtask check
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          flag=""
+          if [ -n "$PR" ] && [ "$(gh pr view "$PR" --repo "$GITHUB_REPOSITORY" --json labels --jq 'any(.labels[]; .name == "allow-comments")')" = true ]; then
+            flag=--allow-comments
+          fi
+          cargo xtask check $flag
 
       - name: Upload the Playwright report and traces
         if: failure()
