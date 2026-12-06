@@ -31,7 +31,6 @@ pub type Error = sqlx::Error;
 
 static MIGRATOR: Migrator = sqlx::migrate!();
 
-/// sqlx's bookkeeping table, where [`migrate`] records each applied migration.
 const MIGRATIONS_TABLE: &str = "_sqlx_migrations";
 
 /// Whether [`connect`] may create the database file.

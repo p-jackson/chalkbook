@@ -4,13 +4,14 @@ Production is one Fly Machine, `chalkbook` in `syd`, serving `chalkbook.fly.dev`
 
 How it fits together:
 
-- **Deploys.** Every push to `main` deploys once `cargo xtask check` passes: the `deploy` job in `.github/workflows/check.yml` runs `flyctl deploy --remote-only --ha=false`. Each deploy has a few seconds of downtime.
+- **Deploys.** Every push to `main` deploys once `cargo xtask check` passes. `.github/workflows/deploy.yml` runs when a `check` run on a push to `main` succeeds, and deploys that commit with `flyctl deploy --remote-only --ha=false`. Deploys queue one at a time and are never cancelled partway. A newer push cancels an older push's `check` run, so an older commit never deploys after a newer one. Each deploy has a few seconds of downtime.
+- **Stopping.** On a deploy or a stop, Fly sends SIGTERM. Litestream passes it on to chalkbook, waits for in-flight requests to finish, then uploads the last of the WAL to Tigris. `kill_timeout = "30s"` in `fly.toml` gives it time to do that: Fly's default of 5s would cut it short.
 - **Boot.** `deploy/entrypoint.sh` runs on every boot:
   1. If the volume has no database, it restores one from Tigris.
   2. If there's still none, it refuses to start unless `CHALKBOOK_INIT_DB=1`.
   3. It runs `chalkbook serve` under `litestream replicate`.
 - **Migrations.** `chalkbook serve` runs them before it listens. When any are pending, it first copies the database to `/data/pre-migrate/<UTC time>.db` and keeps the newest 3 copies.
-- **Restore drill.** `.github/workflows/restore-drill.yml` runs every week. It restores the latest backup with a read-only key and checks it (`deploy/restore-drill.sh`). Its failure email is the only alert.
+- **Restore drill.** `.github/workflows/restore-drill.yml` runs every Sunday at 19:23 UTC, which is Monday morning in New Zealand, and can be run by hand from the Actions tab. It restores the latest backup with a read-only key and checks it (`deploy/restore-drill.sh`). Its failure email is the only alert. The bucket name sits in the workflow in plain text: it isn't a secret, since the bucket is private and the drill's key can only read it.
 
 Never run more than one Machine: no `fly scale count 2`, and always pass `--ha=false`. A second Machine gets its own empty volume, and the two copies diverge.
 

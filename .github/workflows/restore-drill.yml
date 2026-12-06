@@ -1,10 +1,7 @@
 name: restore drill
 
-# Proves the Litestream backup restores (ADR 0007): weekly, and by hand from the
-# Actions tab. A failure is the only alert, by GitHub's failed-run email.
 on:
   schedule:
-    # Sundays 19:23 UTC, Monday morning in New Zealand.
     - cron: "23 19 * * 0"
   workflow_dispatch:
 
@@ -15,7 +12,6 @@ jobs:
   drill:
     runs-on: ubuntu-latest
     steps:
-      # main's migrations are what production should be running.
       - uses: actions/checkout@v7
         with:
           ref: main
@@ -30,7 +26,6 @@ jobs:
       - name: Restore and check the latest backup
         run: deploy/restore-drill.sh
         env:
-          # Not secret: the bucket is private, and the key below can only read it.
           BUCKET_NAME: misty-leaf-9963
           AWS_ENDPOINT_URL_S3: https://fly.storage.tigris.dev
           AWS_REGION: auto

@@ -124,9 +124,7 @@ async fn connect_without_create_opens_an_existing_file() {
     db::health::ping(&pool).await.unwrap();
 }
 
-/// Runs SQL with no compile-time form: `_sqlx_migrations` is created at
-/// runtime, so it isn't in the offline metadata.
-async fn execute(pool: &SqlitePool, sql: &'static str) {
+async fn execute_unchecked(pool: &SqlitePool, sql: &'static str) {
     #[expect(
         clippy::disallowed_methods,
         reason = "_sqlx_migrations is created at runtime, so it isn't in the offline metadata"
@@ -159,15 +157,13 @@ async fn migration_state_is_pending_when_an_embedded_migration_is_unapplied() {
         .await
         .unwrap();
     db::migrate(&pool).await.unwrap();
-    // Pretend the database was last migrated by an older binary: an earlier
-    // migration is applied, and every embedded one is still to come.
-    execute(
+    execute_unchecked(
         &pool,
         "INSERT INTO _sqlx_migrations (version, description, success, checksum, execution_time) \
          VALUES (1, 'older', TRUE, x'00', 0)",
     )
     .await;
-    execute(&pool, "DELETE FROM _sqlx_migrations WHERE version <> 1").await;
+    execute_unchecked(&pool, "DELETE FROM _sqlx_migrations WHERE version <> 1").await;
 
     assert_eq!(
         db::migration_state(&pool).await.unwrap(),
@@ -184,7 +180,6 @@ async fn copy_into_writes_a_complete_copy_named_for_the_time() {
     db::migrate(&pool).await.unwrap();
     let copies = dir.path().join("copies");
     std::fs::create_dir(&copies).unwrap();
-    // 2026-01-05T09:00:00.042Z
     let at = domain::model::Instant::from_unix_millis(1_767_603_600_042);
 
     let copy = db::copy_into(&pool, &copies, at).await.unwrap();

@@ -171,7 +171,6 @@ async fn wake_does_not_extend_a_login() {
     let app = TestApp::new().await;
     let alice = app.load("user", "alice").await;
     let client = TestClient::logged_in(&app, &alice).await;
-    // A day on, the next page request re-issues the cookie (see `login.rs`).
     app.set_now(support::now_plus(25 * support::HOUR_MILLIS));
 
     let woken = client.get("/wake").await;

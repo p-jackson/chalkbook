@@ -58,7 +58,6 @@ export const test = base.extend<
           HOST: "127.0.0.1",
           PORT: "0",
           DATABASE_PATH: database,
-          // A fresh database per worker. Production never creates one.
           CHALKBOOK_INIT_DB: "1",
           RUST_LOG: "info",
           NO_COLOR: "1",

@@ -1,12 +1,5 @@
-# chalkbook.fly.dev (ADR 0007): exactly one Machine with the `data` volume in
-# syd, suspended when idle. Never scale past one Machine and always deploy with
-# --ha=false: a second Machine would get its own empty volume. See docs/runbook.md.
-
 app = "chalkbook"
 primary_region = "syd"
-# Litestream passes the signal on to chalkbook, waits for it to finish its
-# requests, then syncs the last of the WAL to Tigris. Fly's 5s default would
-# cut that short.
 kill_signal = "SIGTERM"
 kill_timeout = "30s"
 
