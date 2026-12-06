@@ -22,3 +22,4 @@ test("the home page's layout", { tag: "@visual" }, async ({ page, fixture }) => 
 
   await expect(page).toHaveScreenshot("home.png");
 });
+// a new comment to try the allow-comments label in CI
