@@ -1,19 +1,3 @@
-//! The rules no compiler checks, enforced by parsing the workspace with `syn`.
-//!
-//! `cargo test` runs `tests/workspace.rs`, which checks every file in the
-//! workspace and fails listing each violation as `file:line`, the rule and the fix.
-//! Each rule also has tests on small snippets, so the checker is proven before
-//! there is code for it to catch.
-//!
-//! | rule | where | from |
-//! |---|---|---|
-//! | [`Rule::NoStylingInWeb`] | `crates/web` | ADR 0003 |
-//! | [`Rule::ThemeTokensOnly`] | `crates/ui` | ADR 0003 |
-//! | [`Rule::AssetsOnlyInUi`] | the whole workspace | ADR 0003, ADR 0004 |
-//! | [`Rule::RuntimeEndpointGuard`] | `crates/web` | ADR 0004 |
-//! | [`Rule::UiImportsOnlyModel`] | `crates/ui` | ADR 0003 |
-//! | [`Rule::NoWritesOnGet`] | `crates/web`, `crates/db` | Auth and sign-up (#14) |
-
 use std::{
     fmt,
     path::{Path, PathBuf},
@@ -29,22 +13,60 @@ mod theme;
 mod ui_imports;
 mod walk;
 
-/// A rule in this crate.
+/// A rule that no compiler checks.
+///
+/// `cargo test` runs `tests/workspace.rs`, which checks every file in the
+/// workspace with [`check_workspace`] and fails listing each [`Violation`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Rule {
-    /// No `class`, `style`, `class!`, `<style>` or `<script>` in `web`.
+    /// In `crates/web` (ADR 0003): `web` composes `ui` components and plain HTML
+    /// elements, and never styles anything. No `class` or `style` attribute
+    /// (including `:class` bindings and inside `attributes!`), no `class!`, and
+    /// no `<style>` or `<script>` element.
     NoStylingInWeb,
-    /// No raw palette colours or arbitrary values in `ui`'s classes.
+    /// In `crates/ui` (ADR 0003): classes use theme tokens only. No raw palette
+    /// colours (`text-red-500`, `bg-black/50`) and no arbitrary values
+    /// (`bg-[#f00]`, `w-[137px]`). Arbitrary *variants* (`[&>svg]:size-4`,
+    /// `data-[state=open]:…`) select elements rather than set values, so they're
+    /// fine, and so is `w-(--sidebar-width)`, which reads a CSS variable. Every
+    /// string literal in `ui`'s code is checked, inside macros too, but not doc
+    /// comments.
     ThemeTokensOnly,
-    /// No `.js` or `.css` files outside `ui`.
+    /// In the whole workspace (ADR 0003, ADR 0004): no `.js` or `.css` files
+    /// outside `ui`. CSS lives in `ui`, and browser behaviour is Topcoat's
+    /// runtime, with `raw!` for gaps, never a hand-written script.
     AssetsOnlyInUi,
-    /// Every `#[shard]` and `#[procedure]` starts with `require_user(cx)` and
-    /// declares an explicit, stable path.
+    /// In `crates/web` (ADR 0004): shard and procedure endpoints skip page and
+    /// layout guards and take untrusted input. So every `#[shard]` and
+    /// `#[procedure]` starts with the auth guard, `require_user(cx)`, as its
+    /// first statement, and declares an explicit, stable path
+    /// (`#[shard("/shards/…")]`, `#[procedure("/rpc/…")]`), so a page left open
+    /// across a deploy still works.
     RuntimeEndpointGuard,
-    /// `ui` uses `domain::model` and nothing else from `domain`.
+    /// In `crates/ui` (ADR 0003): `ui` uses `domain::model` and nothing else
+    /// from `domain`. Computations (e1RM, Backoff, Last Time) are free functions
+    /// in other `domain` modules, so components can't compute; pages do, and
+    /// pass the results in as props.
     UiImportsOnlyModel,
-    /// No GET handler reaches `db::write_tx` (except to extend the requester's
-    /// own Login), and every `db` function that writes takes a `WriteTx`.
+    /// In `crates/web` and `crates/db` (Auth and sign-up, #14): no GET request
+    /// changes state. With `SameSite=Lax` cookies and Topcoat's `OriginPolicy`,
+    /// this is the CSRF defence. It has two halves:
+    ///
+    /// - **`db`:** every function whose SQL writes (`INSERT`, `UPDATE`,
+    ///   `DELETE`, `REPLACE`) takes a `WriteTx`, and only `db::write_tx` opens
+    ///   one. So a write always goes through `write_tx`.
+    /// - **`web`:** no GET handler reaches `write_tx`. GET handlers are
+    ///   `#[page]`s serving GET (the default), `#[route]`s serving GET, HEAD or
+    ///   `*`, and `#[layout]`s, which wrap GET pages. "Reaches" follows calls
+    ///   through `web`'s own functions and components by name, including calls
+    ///   inside `view!`. Matching by name can only over-report, never miss a
+    ///   call.
+    ///
+    /// One write is allowed on GET: `extend_login`, which `require_user` calls
+    /// to push the requester's own Login forward at most once a day. A forged
+    /// request can only make a victim's Login last longer, which gains an
+    /// attacker nothing. Calls are not followed into it; anything else reaching
+    /// `write_tx` is still reported.
     NoWritesOnGet,
     /// A file the checker couldn't read or parse, so couldn't check.
     Unreadable,
@@ -94,7 +116,6 @@ impl fmt::Display for Violation {
     }
 }
 
-/// Which crate a source file belongs to, which decides the rules it gets.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Crate {
     Web,
@@ -117,9 +138,7 @@ impl Crate {
     }
 }
 
-/// A parsed Rust source file.
 struct SourceFile {
-    /// Relative to the workspace root.
     path: PathBuf,
     ast: syn::File,
 }
@@ -145,7 +164,6 @@ pub fn check_workspace(root: &Path) -> Vec<Violation> {
     violations
 }
 
-/// Checks parsed Rust sources: the per-file rules and the cross-file ones.
 fn check_sources(sources: &[SourceFile]) -> Vec<Violation> {
     let mut violations = Vec::new();
     for source in sources {
@@ -199,8 +217,6 @@ fn has_extension(path: &Path, extension: &str) -> bool {
     path.extension().is_some_and(|found| found == extension)
 }
 
-/// Parses `text` as if it were the file at `path` and runs every Rust rule on it.
-/// For tests.
 #[cfg(test)]
 fn check_snippet(path: &str, text: &str) -> Vec<Violation> {
     let source = parse(Path::new(path), text).unwrap();

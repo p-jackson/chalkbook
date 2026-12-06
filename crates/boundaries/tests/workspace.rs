@@ -1,5 +1,3 @@
-//! Runs every boundaries rule over the real workspace.
-
 use std::path::Path;
 
 #[test]

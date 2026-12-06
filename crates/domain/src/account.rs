@@ -1,6 +1,3 @@
-//! What a user signs up and logs in with: an email address and a password
-//! (Auth and sign-up, #14).
-
 use std::fmt;
 
 /// The fewest characters a password may have.
@@ -8,7 +5,6 @@ pub const PASSWORD_MIN_CHARS: usize = 8;
 /// The most characters a password may have.
 pub const PASSWORD_MAX_CHARS: usize = 128;
 
-/// The longest email address we store, in bytes (RFC 5321's limit for a path).
 const EMAIL_MAX_BYTES: usize = 254;
 
 /// An email address as stored: trimmed and lowercased, with any `+` tag kept as

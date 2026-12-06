@@ -1,6 +1,3 @@
-//! Value types shared by every crate. Constructors, accessors and display
-//! formatting only: anything computed lives in a sibling module.
-
 /// The id of a user: the owner every user-data query filters on.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct UserId(i64);

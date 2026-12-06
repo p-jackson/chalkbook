@@ -1,7 +1,3 @@
-//! Logins: one per signed-in browser, looked up by the SHA-256 of the token in
-//! its cookie (Auth and sign-up, #14). Never called sessions, which are
-//! training. Expiry and extension times come from our `Clock`, never Topcoat's.
-
 use domain::{
     login::{self, TokenHash},
     model::{Instant, UserId},

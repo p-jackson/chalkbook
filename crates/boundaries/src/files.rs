@@ -1,8 +1,3 @@
-//! [`Rule::AssetsOnlyInUi`]: no `.js` or `.css` files outside `ui`.
-//!
-//! CSS lives in `ui` (ADR 0003) and browser behaviour is Topcoat's runtime, with
-//! `raw!` for gaps, never a hand-written script (ADR 0004).
-
 use std::path::PathBuf;
 
 use crate::{Rule, Violation};

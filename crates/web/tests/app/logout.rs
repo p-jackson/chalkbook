@@ -1,5 +1,3 @@
-//! `/logout`.
-
 use topcoat::router::StatusCode;
 
 use crate::support::{TestApp, TestClient};

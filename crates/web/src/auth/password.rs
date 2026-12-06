@@ -1,10 +1,3 @@
-//! Password hashing: Argon2id with 19 MiB, 2 iterations and 1 lane, off the
-//! async runtime in `spawn_blocking` (Auth and sign-up, #14).
-//!
-//! The PHC string carries its own parameters, so verifying works whatever a
-//! hash was made with. `test-support` builds make new hashes with the cheapest
-//! parameters, so tests can sign up and log in hundreds of times a run.
-
 use std::sync::OnceLock;
 
 use argon2::{
@@ -12,11 +5,9 @@ use argon2::{
     password_hash::{self, SaltString},
 };
 
-/// Production's parameters: OWASP's first recommendation for Argon2id.
 #[cfg(not(feature = "test-support"))]
 const PARAMS: (u32, u32, u32) = (19 * 1024, 2, 1);
 
-/// The cheapest parameters Argon2 allows: 8 KiB, 1 iteration, 1 lane.
 #[cfg(feature = "test-support")]
 const PARAMS: (u32, u32, u32) = (Params::MIN_M_COST, Params::MIN_T_COST, Params::MIN_P_COST);
 
@@ -26,19 +17,14 @@ fn argon2() -> Result<Argon2<'static>, password_hash::Error> {
     Ok(Argon2::new(Algorithm::Argon2id, Version::V0x13, params))
 }
 
-/// Hashes `password` into a PHC string with a fresh random salt.
 pub(crate) async fn hash(password: String) -> topcoat::Result<String> {
     tokio::task::spawn_blocking(move || hash_blocking(&password)).await?
 }
 
-/// Whether `password` matches `hash`. A malformed hash matches nothing.
 pub(crate) async fn verify(password: String, hash: String) -> topcoat::Result<bool> {
     Ok(tokio::task::spawn_blocking(move || verify_blocking(&password, &hash)).await?)
 }
 
-/// Does the work of [`verify`] against a hash nobody has, and returns false.
-/// Logging in with an unknown email calls this, so it takes as long as a wrong
-/// password and doesn't reveal which emails are registered.
 pub(crate) async fn verify_nobody(password: String) -> topcoat::Result<bool> {
     static DUMMY: OnceLock<String> = OnceLock::new();
     tokio::task::spawn_blocking(move || {
@@ -73,7 +59,6 @@ fn verify_blocking(password: &str, hash: &str) -> bool {
     let Ok(hash) = PasswordHash::new(hash) else {
         return false;
     };
-    // `verify_password` takes the algorithm and parameters from the hash.
     Argon2::default()
         .verify_password(password.as_bytes(), &hash)
         .is_ok()
@@ -173,8 +158,6 @@ mod tests {
         );
     }
 
-    /// How `fixtures::PASSWORD_HASH` was made: the cheapest parameters and a
-    /// fixed salt, so it's reproducible.
     #[cfg(feature = "test-support")]
     #[test]
     fn the_fixture_password_hash_is_reproducible() {

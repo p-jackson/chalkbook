@@ -111,3 +111,13 @@ _Avoid_: Load (for this), training load
 **Volume Load**:
 **Load** multiplied by full reps, added up over the **Sets** of one **Exercise**. A **Myo-rep Set** counts its **Activation** and **Mini-set** reps, and **Partial Reps** never count. Like **Load**, it is only ever compared within one **Exercise**.
 _Avoid_: Tonnage, volume (on its own)
+
+### Accounts
+
+**Invite**:
+A single-use code from the admin that lets one person sign up. It expires 14 days after it's made, and signing up is the only thing it's for.
+_Avoid_: Invitation, referral
+
+**Login**:
+One browser's signed-in state for one user. It lasts 30 days from when it was last extended, is extended at most once a day while it's used, and ends early when that browser logs out.
+_Avoid_: Session (a **Session** is training)

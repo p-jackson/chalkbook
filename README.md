@@ -44,6 +44,8 @@ On first run it installs the npm packages and Playwright's WebKit. If a cargo to
 
 It checks that Docker is running before step 1. For quicker loops while you work, use `cargo xtask lint`, `cargo xtask test` and `cargo xtask e2e [--project functional|visual]`. Only `--project functional` works without Docker.
 
+`cargo deny` allows GPLv3-compatible licences, since Chalkbook is GPL-2.0-or-later, so Apache-2.0 is in and GPLv2-only is out. `webpki-roots` (CDLA-Permissive-2.0) is the one exception, for Topcoat's build-time downloader. Every RustSec advisory fails the gate: ignore one in `deny.toml` only with a reason and an issue to revisit it. Topcoat makes breaking changes in minor releases, so `topcoat` and `topcoat-asset` are pinned exactly.
+
 ## No comments
 
 Names, types, tests, ADRs, `GLOSSARY.md` and issues carry the explanations, so step 2 fails when the branch adds a comment to Rust, `e2e/` TypeScript, SQL, TOML, CSS or `.github/` YAML. The one exception is `///` (or `/** */`) on an item a library crate exposes publicly: a `pub` item reachable from its `src/lib.rs` through `pub` modules or `pub use`, and its `pub` fields and variants. Write those as public API docs.
@@ -68,6 +70,8 @@ Every `ui` component's named examples render at `/_playground` in builds with th
 ```sh
 DATABASE_PATH=chalkbook.db target/debug/chalkbook serve
 ```
+
+The `test-support` feature is test and agent tooling, never in the production build: fixtures, the `fixtures` subcommand, `/_playground`, `--frozen-clock`, the cheapest Argon2 parameters for new password hashes, and a plain `session` cookie in place of `__Host-session` (ADR 0009). Builds read the committed `.sqlx/` metadata (`SQLX_OFFLINE=true` in `.cargo/config.toml`), so they never need a database.
 
 Sign-up needs an invite. The admin makes them, and each code works once within 14 days:
 

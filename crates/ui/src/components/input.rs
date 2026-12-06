@@ -6,12 +6,8 @@ use topcoat::{
 
 use crate::{examples::Example, layout::stack::stack};
 
-/// Classes for the input's dimensions, border, and interaction states.
-///
-/// Changed from the registry's copy: 16px text and a taller box, for the phone.
 const INPUT: StaticClass = class!(
     "h-11 w-full min-w-0 rounded-lg border border-border bg-transparent px-3",
-    // 16px text: smaller makes iOS Safari zoom in when the input is focused.
     "text-base transition-colors outline-none",
     "placeholder:text-muted-foreground",
     "file:mr-3 file:h-full file:border-0 file:bg-transparent file:text-sm file:font-medium",

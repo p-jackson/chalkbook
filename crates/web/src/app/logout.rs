@@ -1,5 +1,3 @@
-//! `/logout`: a POST that ends this browser's Login.
-
 use topcoat::{
     Result,
     context::Cx,

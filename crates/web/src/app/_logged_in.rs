@@ -1,6 +1,3 @@
-//! Everything behind a Login. The layout is the page guard: a logged-out
-//! request for any page in this group is sent to log in (Auth and sign-up, #14).
-
 use topcoat::{
     Result,
     context::Cx,
@@ -21,7 +18,6 @@ async fn logged_in_layout(cx: &Cx, slot: Slot<'_>) -> Result<impl View> {
     Ok(view! { (slot) })
 }
 
-/// `/`: a placeholder until the app shell (#29) gives it tabs.
 #[page]
 pub(crate) async fn home(cx: &Cx) -> Result<impl View> {
     let user = require_user(cx).await?;

@@ -1,9 +1,3 @@
-//! A form control with its label, description and error.
-//!
-//! Trimmed from the registry's copy to the parts Chalkbook uses: no
-//! `field_set`, `field_legend`, `field_group`, `field_content`, `field_title`
-//! or `field_separator`, and only the vertical orientation.
-
 use topcoat::{
     Result,
     context::Cx,

@@ -1,5 +1,3 @@
-//! `/login`, the page guard, and how long a Login lasts.
-
 use topcoat::router::StatusCode;
 
 use crate::support::{DAY_MILLIS, HOUR_MILLIS, TestApp, TestClient, now_plus, select};
@@ -275,9 +273,12 @@ async fn a_login_is_extended_at_most_once_a_day() {
     );
     assert_eq!(next_day.set_cookies.len(), 1, "the cookie is re-issued");
     assert!(again.set_cookies.is_empty(), "{:?}", again.set_cookies);
-    // Extended at hour 25, not 23, so it lasts 30 days from hour 25.
     app.set_now(now_plus(30 * DAY_MILLIS + 25 * HOUR_MILLIS));
-    assert_eq!(client.get("/").await.status, StatusCode::SEE_OTHER);
+    assert_eq!(
+        client.get("/").await.status,
+        StatusCode::SEE_OTHER,
+        "extended at hour 25, not 23, so it lasts 30 days from hour 25"
+    );
 }
 
 #[tokio::test]
@@ -312,7 +313,6 @@ async fn login_rows(app: &TestApp, user: i64) -> i64 {
     count.0
 }
 
-/// The cookie Topcoat issues in production builds (Auth and sign-up, #14).
 #[cfg(not(feature = "test-support"))]
 #[tokio::test]
 async fn production_sets_a_host_prefixed_secure_cookie() {
@@ -348,8 +348,6 @@ async fn production_sets_a_host_prefixed_secure_cookie() {
     }
 }
 
-/// The plain cookie test builds use, since WebKit drops `Secure` cookies on
-/// `http://localhost`.
 #[cfg(feature = "test-support")]
 #[tokio::test]
 async fn test_builds_set_a_plain_session_cookie() {

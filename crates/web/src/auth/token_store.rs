@@ -1,11 +1,3 @@
-//! The session cookie in `test-support` builds.
-//!
-//! Topcoat always names its cookie `__Host-session` and marks it `Secure`, and
-//! WebKit (Playwright's on Linux too) drops `Secure` cookies on
-//! `http://localhost` (WebKit bug 232088). So test builds carry the token in a
-//! plain `session` cookie instead: `HttpOnly`, `SameSite=Lax`, `Path=/`, without
-//! `Secure` or the prefix (Auth and sign-up, #14). Production keeps Topcoat's.
-
 use std::time::Duration;
 
 use topcoat::{
@@ -14,10 +6,8 @@ use topcoat::{
     session::{Token, TokenStore, TokenStoreFuture},
 };
 
-/// The cookie's name.
 pub(crate) const COOKIE: &str = "session";
 
-/// A [`TokenStore`] writing [`COOKIE`] without `Secure`.
 pub(crate) struct PlainCookieTokenStore;
 
 impl TokenStore for PlainCookieTokenStore {

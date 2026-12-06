@@ -1,6 +1,3 @@
-//! The `chalkbook` command line: serving the app, and the admin commands run
-//! over `fly ssh console`.
-
 use std::{
     io::Write as _,
     net::SocketAddr,
@@ -25,27 +22,36 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Command {
-    /// Create or migrate the database, then serve the app.
+    #[command(about = "Create or migrate the database, then serve the app")]
     Serve(ServeArgs),
-    /// Invite codes, the only way to sign up.
-    #[command(subcommand)]
+    #[command(subcommand, about = "Invite codes, the only way to sign up")]
     Invite(InviteCommand),
-    /// Seed states for tests and agents. Only in `test-support` builds.
     #[cfg(feature = "test-support")]
-    #[command(subcommand)]
+    #[command(
+        subcommand,
+        about = "Seed states for tests and agents. Only in `test-support` builds"
+    )]
     Fixtures(FixturesCommand),
 }
 
 #[derive(Subcommand)]
 enum InviteCommand {
-    /// Create single-use invite codes that last 14 days, and print each with
-    /// its sign-up link.
+    #[command(
+        about = "Create single-use invite codes that last 14 days, and print each with its sign-up link"
+    )]
     Create {
-        /// How many to create.
-        #[arg(long, default_value_t = 1, value_parser = clap::value_parser!(u16).range(1..=100))]
+        #[arg(
+            long,
+            default_value_t = 1,
+            value_parser = clap::value_parser!(u16).range(1..=100),
+            help = "How many to create"
+        )]
         count: u16,
-        /// The SQLite database file. Created and migrated if missing.
-        #[arg(long, env = "DATABASE_PATH")]
+        #[arg(
+            long,
+            env = "DATABASE_PATH",
+            help = "The SQLite database file. Created and migrated if missing"
+        )]
         database_path: PathBuf,
     },
 }
@@ -53,41 +59,55 @@ enum InviteCommand {
 #[cfg(feature = "test-support")]
 #[derive(Subcommand)]
 enum FixturesCommand {
-    /// Load a named fixture under a new user, and print its handle as JSON:
-    /// ids, the user's email and password, and anything else a test needs.
+    #[command(
+        about = "Load a named fixture under a new user, and print its handle as JSON: ids, the user's email and password, and anything else a test needs"
+    )]
     Load {
-        /// The fixture: one of `chalkbook fixtures list`.
+        #[arg(help = "The fixture: one of `chalkbook fixtures list`")]
         name: String,
-        /// The SQLite database file to load it into. A running server can be
-        /// using it.
-        #[arg(long)]
+        #[arg(
+            long,
+            help = "The SQLite database file to load it into. A running server can be using it"
+        )]
         db: PathBuf,
-        /// The user to create, whose email is `<user>@example.test`. Must be
-        /// new to this database.
-        #[arg(long)]
+        #[arg(
+            long,
+            help = "The user to create, whose email is `<user>@example.test`. Must be new to this database"
+        )]
         user: String,
     },
-    /// List the named fixtures.
+    #[command(about = "List the named fixtures")]
     List,
 }
 
 #[derive(Args)]
 struct ServeArgs {
-    /// Address to listen on.
-    #[arg(long, env = "HOST", default_value = "127.0.0.1")]
+    #[arg(
+        long,
+        env = "HOST",
+        default_value = "127.0.0.1",
+        help = "Address to listen on"
+    )]
     host: String,
-    /// Port to listen on; 0 picks a free one.
-    #[arg(long, env = "PORT", default_value_t = 3000)]
+    #[arg(
+        long,
+        env = "PORT",
+        default_value_t = 3000,
+        help = "Port to listen on; 0 picks a free one"
+    )]
     port: u16,
-    /// The SQLite database file. Created if missing. There's deliberately no
-    /// default, so a misconfigured deploy can't quietly start with an empty
-    /// database somewhere off the volume.
-    #[arg(long, env = "DATABASE_PATH")]
+    #[arg(
+        long,
+        env = "DATABASE_PATH",
+        help = "The SQLite database file. Created if missing. There's deliberately no default, so a misconfigured deploy can't quietly start with an empty database somewhere off the volume"
+    )]
     database_path: PathBuf,
-    /// Freeze the clock at this instant, in milliseconds since the Unix epoch,
-    /// so every request sees the same "now". For screenshots and fixtures.
     #[cfg(feature = "test-support")]
-    #[arg(long, value_name = "UNIX_MILLIS")]
+    #[arg(
+        long,
+        value_name = "UNIX_MILLIS",
+        help = "Freeze the clock at this instant, in milliseconds since the Unix epoch, so every request sees the same \"now\". For screenshots and fixtures"
+    )]
     frozen_clock: Option<i64>,
 }
 
@@ -126,8 +146,6 @@ pub async fn run() -> anyhow::Result<()> {
     }
 }
 
-/// Creates `count` invites and prints a line for each: the code and its
-/// sign-up link, as a path to put after the site's address.
 async fn create_invites(database_path: &Path, count: u16) -> anyhow::Result<()> {
     let pool = open_database(database_path).await?;
     let now = Clock::System.now();
@@ -203,7 +221,6 @@ async fn serve(args: ServeArgs) -> anyhow::Result<()> {
     tracing::info!("listening on http://{addr}");
 
     topcoat::serve(listener, crate::router(pool.clone(), args.clock(), assets)).await?;
-    // Closing runs `PRAGMA optimize` on each connection.
     pool.close().await;
     Ok(())
 }

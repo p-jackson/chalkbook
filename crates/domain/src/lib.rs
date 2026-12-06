@@ -1,11 +1,19 @@
-//! Chalkbook's domain.
-//!
-//! [`model`] holds value types with only constructors, accessors and display
-//! formatting. Computations are free functions in sibling modules, never methods
-//! on model types, so `ui` (which may import only `domain::model`) can't call them.
-
+/// What a user signs up and logs in with: an email address and a password.
 pub mod account;
+/// The injected source of the current time. Nothing else may read the wall
+/// clock, so tests and fixtures can freeze it.
 pub mod clock;
+/// Invite codes, the only way to sign up. Each is 8 characters of Crockford
+/// base32, single-use, and lasts [`invite::INVITE_LIFETIME`]. Only a code's
+/// SHA-256 [`invite::CodeHash`] is stored.
 pub mod invite;
+/// Logins: the record of a signed-in browser, never called a session. A Login
+/// lives [`login::LOGIN_LIFETIME`] from when it was last extended, and is
+/// extended at most once every [`login::EXTEND_EVERY`] while it's used. Both
+/// times come from the [`clock::Clock`].
 pub mod login;
+/// Value types shared by every crate, with only constructors, accessors and
+/// display formatting. Computations are free functions in sibling modules,
+/// never methods on these types, so `ui`, which may import only this module,
+/// can't call them.
 pub mod model;

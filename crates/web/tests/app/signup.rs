@@ -1,5 +1,3 @@
-//! `/signup`.
-
 use domain::invite::InviteCode;
 use topcoat::router::StatusCode;
 
@@ -8,7 +6,6 @@ use crate::support::{TestApp, TestClient, select};
 const INVITE_INVALID: &str = "That invite code isn't valid";
 const EMAIL_TAKEN: &str = "That email is already registered";
 
-/// The error shown beside the field named `name`, if any.
 fn field_error(response: &crate::support::TestResponse, name: &str) -> Option<String> {
     let html = response.html();
     let input = html
@@ -92,8 +89,7 @@ async fn signing_up_logs_the_new_user_in() {
     let home = client.get("/").await;
     assert_eq!(home.status, StatusCode::OK);
     assert!(home.body.contains("new+gym@example.test"));
-    // And the password works from another browser.
-    let again = app
+    let from_another_browser = app
         .client()
         .post_form(
             "/login",
@@ -103,7 +99,7 @@ async fn signing_up_logs_the_new_user_in() {
             ],
         )
         .await;
-    assert_eq!(again.status, StatusCode::SEE_OTHER);
+    assert_eq!(from_another_browser.status, StatusCode::SEE_OTHER);
 }
 
 #[tokio::test]
@@ -265,8 +261,7 @@ async fn a_valid_invite_shows_no_error_beside_other_errors() {
 }
 
 #[tokio::test]
-async fn a_logged_in_user_can_still_sign_someone_else_up() {
-    // Signing up replaces this browser's Login with the new user's.
+async fn signing_up_while_logged_in_replaces_this_browsers_login_with_the_new_users() {
     let app = TestApp::new().await;
     let fixture = app.load("invites", "alice").await;
     let client = TestClient::logged_in(&app, &fixture).await;

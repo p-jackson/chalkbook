@@ -1,10 +1,3 @@
-//! Every component's named examples: its props filled in from literals, so it
-//! can be seen and tested in isolation (crate conventions, #12, rule 8).
-//!
-//! `web` renders them at `/_playground` when built with `test-support`, and the
-//! `@visual` Playwright tests take a baseline of each one (ADR 0005). A new
-//! component adds an `EXAMPLES` list next to it and chains it into [`all`].
-
 use topcoat::{
     Result,
     context::Cx,
@@ -43,8 +36,6 @@ pub fn find(component: &str, name: &str) -> Option<&'static Example> {
     all().find(|example| example.component == component && example.name == name)
 }
 
-/// A labelled block that stands in for real content, so an example shows its
-/// spacing and alignment.
 #[component]
 pub(crate) async fn placeholder(cx: &Cx, #[into] label: String) -> Result<impl View> {
     Ok(view! {

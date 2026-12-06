@@ -10,6 +10,8 @@ Don't add comments: the gate fails on them (README, "No comments"). When it does
 
 Every `ui` component has named examples in an `EXAMPLES` list chained into `ui::examples::all()`. Each gets a page on `/_playground` and a `@visual` baseline automatically.
 
+`db` queries are free functions grouped by aggregate (`db::sessions::finish(&mut tx, user, …)`) that take a connection or transaction and return domain types; the caller owns the transaction. Every function touching user data takes the owner's `UserId` and filters on it in SQL. Every function that writes takes a `WriteTx`, which only `db::write_tx` opens.
+
 Never edit a migration that exists on `main`; add a new one. Dev and test databases are disposable: if sqlx reports a missing migration locally, delete the DB.
 
 ## Pull requests

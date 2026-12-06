@@ -6,7 +6,6 @@ import { expect, fontsLoaded, test } from "../fixtures.ts";
 
 const INVITE_INVALID = "That invite code isn't valid";
 
-/** An address no other test uses, since every worker shares one database. */
 function newEmail(): string {
   return `new-${randomUUID()}@example.test`;
 }
@@ -59,7 +58,6 @@ const REFUSED_INVITES: { reason: string; code: (codes: Record<string, string> | 
   [
     { reason: "a wrong", code: () => "ZZZZZZZZ" },
     { reason: "a used", code: (codes) => invite(codes, "used") },
-    // The fixture's invite expired the day before the server's frozen "now".
     { reason: "an expired", code: (codes) => invite(codes, "expired") },
   ];
 

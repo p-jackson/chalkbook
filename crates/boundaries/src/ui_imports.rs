@@ -1,8 +1,3 @@
-//! [`Rule::UiImportsOnlyModel`]: `ui` may use `domain::model` and nothing else
-//! from `domain`. Computations (e1RM, Backoff, Last Time) are free functions in
-//! other `domain` modules, so components can't compute; pages do, and pass the
-//! results in as props (ADR 0003).
-
 use proc_macro2::TokenTree;
 use syn::visit::{self, Visit};
 
@@ -57,7 +52,6 @@ impl<'ast> Visit<'ast> for Visitor<'_> {
             self.report(line, "domain");
         } else if let syn::UseTree::Rename(rename) = &item.tree
             && rename.ident == "domain"
-            // `use domain as _;` only keeps the dependency; nothing can be reached through it.
             && rename.rename != "_"
         {
             self.report(line, "domain");
@@ -95,8 +89,6 @@ impl<'ast> Visit<'ast> for Visitor<'_> {
     }
 }
 
-/// The first segment of each path a `use domain::…` tree imports. `*` and a
-/// renamed or bare `self` count as the whole crate.
 fn after_domain(tree: &syn::UseTree) -> Vec<String> {
     match tree {
         syn::UseTree::Path(path) => vec![path.ident.to_string()],

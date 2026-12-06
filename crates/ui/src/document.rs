@@ -1,5 +1,3 @@
-//! The `<html>` shell every page renders inside.
-
 use topcoat::{
     Result,
     context::Cx,
@@ -8,7 +6,6 @@ use topcoat::{
     view::{Child, View, component, view},
 };
 
-/// The name shown in the page title.
 const APP_NAME: &str = "Chalkbook";
 
 /// The document around a page: `<head>` with the viewport, title, font,

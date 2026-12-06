@@ -1,22 +1,3 @@
-//! [`Rule::NoWritesOnGet`]: no GET request changes state. That rule, with
-//! `SameSite=Lax` cookies and Topcoat's `OriginPolicy`, is the CSRF defence
-//! (Auth and sign-up, #14). It has two halves:
-//!
-//! - **`db`:** every function whose SQL writes (`INSERT`, `UPDATE`, `DELETE`,
-//!   `REPLACE`) takes a `WriteTx`, and only `db::write_tx` opens one. So a write
-//!   always goes through `write_tx`.
-//! - **`web`:** no GET handler reaches `write_tx`. GET handlers are `#[page]`s
-//!   serving GET (the default), `#[route]`s serving GET, HEAD or `*`, and
-//!   `#[layout]`s, which wrap GET pages. "Reaches" follows calls through `web`'s
-//!   own functions and components by name, including calls inside `view!`.
-//!   Matching by name can only over-report, never miss a call.
-//!
-//! One write is allowed on GET: `extend_login`, which `require_user` calls to
-//! push the requester's own Login forward at most once a day (Auth and sign-up,
-//! #14). A forged request can only make a victim's Login last longer, which
-//! gains an attacker nothing. Calls are not followed into it; anything else
-//! reaching `write_tx` is still reported.
-
 use std::collections::{BTreeSet, HashMap, VecDeque};
 
 use proc_macro2::TokenTree;
@@ -29,14 +10,8 @@ use crate::{
 
 const WRITE_TX: &str = "write_tx";
 
-/// `web` functions a GET handler may reach although they write. See the module
-/// docs for why each is safe.
 const ALLOWED_ON_GET: [&str; 1] = ["extend_login"];
 
-// ---------------------------------------------------------------------------
-// web: GET handlers never reach write_tx
-
-/// A function in `web`, and the names it calls.
 struct WebFn<'a> {
     name: String,
     source: &'a SourceFile,
@@ -81,7 +56,6 @@ pub(crate) fn check_web(sources: &[&SourceFile]) -> Vec<Violation> {
         .collect()
 }
 
-/// The chain of calls from `handler` to `write_tx`, if there is one.
 fn path_to_write(
     handler: &WebFn<'_>,
     by_name: &HashMap<&str, Vec<&WebFn<'_>>>,
@@ -141,25 +115,24 @@ impl<'ast> Visit<'ast> for FnCollector<'_> {
     }
 }
 
-/// Whether a handler attribute makes its function answer GET requests.
 fn serves_get(attr: &syn::Attribute) -> bool {
     let kind = last_segment(attr.path());
     let methods = declared_methods(attr);
     match kind.as_deref() {
         Some("layout") => true,
-        // A page serves GET unless it names other methods; a route always names
-        // its methods, so one that doesn't parse is treated as GET to be safe.
-        Some("page" | "route") => methods.is_none_or(|methods| {
-            methods
-                .iter()
-                .any(|method| matches!(method.as_str(), "GET" | "HEAD" | "*"))
-        }),
+        Some("page" | "route") => {
+            let unnamed_or_unparsable_methods_count_as_get = methods.is_none();
+            unnamed_or_unparsable_methods_count_as_get
+                || methods.is_some_and(|methods| {
+                    methods
+                        .iter()
+                        .any(|method| matches!(method.as_str(), "GET" | "HEAD" | "*"))
+                })
+        }
         _ => false,
     }
 }
 
-/// The methods named at the start of a handler attribute: `GET`, `[GET, POST]`
-/// or `*`. `None` when it names none.
 fn declared_methods(attr: &syn::Attribute) -> Option<Vec<String>> {
     let syn::Meta::List(list) = &attr.meta else {
         return None;
@@ -189,8 +162,6 @@ fn declared_methods(attr: &syn::Attribute) -> Option<Vec<String>> {
     None
 }
 
-/// The names a function body calls or refers to: functions, methods, paths
-/// used as values, and `name(…)` inside macros (component calls in `view!`).
 #[derive(Default)]
 struct CallCollector {
     names: BTreeSet<String>,
@@ -222,9 +193,6 @@ impl<'ast> Visit<'ast> for CallCollector {
         visit::visit_macro(self, mac);
     }
 }
-
-// ---------------------------------------------------------------------------
-// db: every function that writes takes a WriteTx
 
 const QUERY_MACROS: [&str; 6] = [
     "query",
@@ -289,7 +257,6 @@ impl<'ast> Visit<'ast> for DbVisitor<'_> {
     }
 }
 
-/// The line of the first query macro whose SQL writes.
 #[derive(Default)]
 struct WriteFinder {
     first_write: Option<usize>,
@@ -321,8 +288,6 @@ impl<'ast> Visit<'ast> for WriteTxFinder {
     }
 }
 
-/// Whether `sql` changes data: an `INSERT`, `UPDATE`, `DELETE` or `REPLACE`,
-/// possibly after a `WITH` clause.
 fn is_write_sql(sql: &str) -> bool {
     let words: Vec<String> = sql
         .lines()

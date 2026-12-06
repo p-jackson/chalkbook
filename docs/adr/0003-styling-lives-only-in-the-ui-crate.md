@@ -23,3 +23,4 @@ Enforcement has three layers:
 
 - Topcoat doesn't enforce any of this. The `boundaries` test has to keep pace with Topcoat's macro syntax when it changes.
 - `domain::model` types may only carry constructors, accessors and display formatting. Anything computed (e1RM, Backoff suggestions, Last Time) is a free function, so `ui` can't call it.
+- Components use only the theme tokens, so restyling the app means editing `:root` and `.dark` in `styles.css`. Shadows are turned off as `0 0 #0000`, not `none`, because Tailwind combines shadows and the focus ring in one `box-shadow`.

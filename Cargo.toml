@@ -10,14 +10,12 @@ publish = false
 license = "GPL-2.0-or-later"
 
 [workspace.dependencies]
-# Workspace crates
 boundaries = { path = "crates/boundaries" }
 db = { path = "crates/db" }
 domain = { path = "crates/domain" }
 fixtures = { path = "crates/fixtures" }
 ui = { path = "crates/ui" }
 
-# Topcoat makes breaking changes in minor releases, so it is pinned exactly.
 topcoat = { version = "=0.12.1", default-features = false }
 topcoat-asset = { version = "=0.12.1" }
 
@@ -69,7 +67,7 @@ wildcard_enum_match_arm = "deny"
 dbg_macro = "deny"
 print_stdout = "deny"
 print_stderr = "deny"
-allow_attributes = "deny"                  # use #[expect(..)]
+allow_attributes = "deny"
 allow_attributes_without_reason = "deny"
 
 [profile.release]

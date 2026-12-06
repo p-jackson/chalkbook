@@ -1,10 +1,10 @@
-//! Layout primitives. Pages in `web` arrange their content with these and never
-//! with classes (ADR 0003), so every spacing and alignment choice is a variant
-//! here.
-
+/// Children side by side.
 pub mod row;
+/// The frame of a whole page.
 pub mod screen;
+/// A titled group of content within a screen.
 pub mod section;
+/// Children one above the other.
 pub mod stack;
 
 use crate::examples::Example;
@@ -61,7 +61,6 @@ impl Align {
     }
 }
 
-/// Every layout primitive's named examples, for `/_playground`.
 pub(crate) fn examples() -> impl Iterator<Item = &'static Example> {
     screen::EXAMPLES
         .iter()

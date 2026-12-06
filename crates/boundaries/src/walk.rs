@@ -1,17 +1,12 @@
-//! Finding the workspace's files.
-
 use std::path::{Path, PathBuf};
 
 use crate::{Rule, Violation};
 
 pub(crate) struct Walked {
-    /// Every file that isn't ignored, relative to the root.
     pub(crate) files: Vec<PathBuf>,
     pub(crate) errors: Vec<Violation>,
 }
 
-/// Every file under `root` that `.gitignore` doesn't exclude, hidden ones
-/// included, so build output, `node_modules` and agent worktrees are skipped.
 pub(crate) fn workspace_files(root: &Path) -> Walked {
     let mut walked = Walked {
         files: Vec::new(),

@@ -1,5 +1,3 @@
-//! The liveness check behind `/healthz`.
-
 use crate::{Error, Pool};
 
 /// Runs `SELECT 1`, proving a connection can be taken and a query answered.

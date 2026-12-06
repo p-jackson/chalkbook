@@ -1,5 +1,3 @@
-//! `db::logins`, including that one user can't touch another's Logins.
-
 use crate::support::{NOW, TestDb, days_from_now};
 use db::logins::{self, Login};
 use domain::{
@@ -141,9 +139,9 @@ async fn deleting_expired_logins_touches_only_that_users_expired_ones() {
 
     assert_eq!(deleted, 1);
     assert!(logins::find(&db.pool, &MINE, NOW).await.unwrap().is_some());
-    // Your expired Login is still in the table: it's only invisible to `find`.
     let mut tx = db::write_tx(&db.pool).await.unwrap();
-    assert_eq!(logins::delete_expired(&mut tx, you, NOW).await.unwrap(), 1);
+    let yours_still_stored = logins::delete_expired(&mut tx, you, NOW).await.unwrap();
+    assert_eq!(yours_still_stored, 1);
 }
 
 #[tokio::test]

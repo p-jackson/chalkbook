@@ -1,7 +1,3 @@
-//! `/_playground`: every `ui` component's named examples, each on its own page.
-//! The `@visual` Playwright tests take a baseline of each one (ADR 0005), and
-//! agents look at them through the Playwright MCP. Only in `test-support` builds.
-
 use topcoat::{
     Result,
     context::Cx,
@@ -16,7 +12,6 @@ use ui::{
 path_param!(component);
 path_param!(example);
 
-/// Lists every example, grouped by component, each linking to its own page.
 #[page("/_playground")]
 pub(crate) async fn index(cx: &Cx) -> Result<impl View> {
     let all: Vec<&'static Example> = examples::all().collect();
@@ -45,7 +40,6 @@ pub(crate) async fn index(cx: &Cx) -> Result<impl View> {
     })
 }
 
-/// One example, alone on the page. 404 for an unknown component or name.
 #[page("/_playground/{component}/{example}")]
 pub(crate) async fn example_page(cx: &Cx) -> Result<impl View> {
     let found = examples::find(component(cx), example(cx)).ok_or_not_found()?;

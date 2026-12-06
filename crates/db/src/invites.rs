@@ -1,7 +1,3 @@
-//! Invites: single-use codes the admin mints, needed to sign up. Not owned by
-//! any user, so nothing here takes a `UserId` to filter on. Only the code's
-//! SHA-256 [`CodeHash`] is stored.
-
 use domain::{
     invite::CodeHash,
     model::{Instant, UserId},
