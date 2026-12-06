@@ -1,42 +1,72 @@
-//! In-process tests for `/`, `/healthz`, the document shell and `/_playground`.
+//! In-process tests: every page, form and route through the real router, with
+//! the document shell, `/healthz` and `/_playground` here and the account
+//! pages in their own modules.
 //!
-//! `cargo xtask check` also runs this file built without `test-support`, as the
-//! production binary is, to check that the playground isn't there.
+//! `cargo xtask check` also runs this binary built without `test-support`, as
+//! the production binary is, to check that the playground isn't there and the
+//! session cookie is `__Host-session` with `Secure`.
 
 #![expect(
     clippy::unwrap_used,
     reason = "test helpers outside #[test] fns fail the test by panicking"
 )]
 
+mod login;
+mod logout;
+mod signup;
 mod support;
 
-use scraper::Selector;
-use support::TestApp;
+use support::{TestApp, TestClient, select};
 use topcoat::router::StatusCode;
 
-fn select(selector: &str) -> Selector {
-    Selector::parse(selector).unwrap()
-}
-
 #[tokio::test]
-async fn home_renders_inside_the_document_shell() {
+async fn pages_render_inside_the_document_shell() {
     let app = TestApp::new().await;
 
-    let response = app.get("/").await;
+    let response = app.get("/login").await;
 
     assert_eq!(response.status, StatusCode::OK);
     let html = response.html();
     let title = html.select(&select("head > title")).next().unwrap();
     assert_eq!(title.text().collect::<String>(), "Chalkbook");
     assert!(html.select(&select("meta[name=viewport]")).next().is_some());
-    let heading = html.select(&select("main h1")).next().unwrap();
-    assert_eq!(heading.text().collect::<String>(), "Chalkbook");
+    assert!(
+        html.select(&select(r"head script[type=module][src]"))
+            .next()
+            .is_some(),
+        "no runtime script"
+    );
+}
+
+#[tokio::test]
+async fn home_is_the_logged_in_users_placeholder() {
+    let app = TestApp::new().await;
+    let alice = app.load("user", "alice").await;
+    let client = TestClient::logged_in(&app, &alice).await;
+
+    let response = client.get("/").await;
+
+    assert_eq!(response.status, StatusCode::OK);
+    assert_eq!(response.text("main h1").unwrap(), "Chalkbook");
+    assert_eq!(
+        response.text("main p").unwrap(),
+        "Logged in as alice@example.test"
+    );
+    assert!(
+        response
+            .html()
+            .select(&select(
+                r#"form[method=post][action="/logout"] button[type=submit]"#
+            ))
+            .next()
+            .is_some()
+    );
 }
 
 #[tokio::test]
 async fn the_stylesheet_is_served_with_the_theme() {
     let app = TestApp::new().await;
-    let html = app.get("/").await.html();
+    let html = app.get("/login").await.html();
     let href = html
         .select(&select(
             r#"link[rel=stylesheet]:not([href^="/_topcoat/fonts/"])"#,
@@ -57,7 +87,7 @@ async fn the_stylesheet_is_served_with_the_theme() {
 #[tokio::test]
 async fn the_font_is_served_by_the_app() {
     let app = TestApp::new().await;
-    let html = app.get("/").await.html();
+    let html = app.get("/login").await.html();
     let href = html
         .select(&select(
             r#"link[rel=stylesheet][href^="/_topcoat/fonts/Geist-"]"#,

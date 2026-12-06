@@ -21,6 +21,7 @@ topcoat = { version = "=0.12.1", default-features = false }
 topcoat-asset = { version = "=0.12.1" }
 
 anyhow = "1"
+argon2 = { version = "0.5", features = ["std"] }
 clap = { version = "4", features = ["derive", "env"] }
 getrandom = "0.4"
 ignore = "0.4"
