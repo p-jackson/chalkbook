@@ -36,7 +36,8 @@ test("signing up logs the new user in", async ({ page, fixture }) => {
   await signUp(page, { invite: invite(invites, "unused"), email, password: "a long password" });
 
   await expect(page).toHaveURL("/");
-  await expect(page.getByText(`Logged in as ${email}`)).toBeVisible();
+  await page.getByRole("link", { name: "Account" }).click();
+  await expect(page.getByText(email)).toBeVisible();
 
   await page.getByRole("button", { name: "Log out" }).click();
   await page.getByLabel("Email").fill(email);

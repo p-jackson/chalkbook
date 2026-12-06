@@ -71,9 +71,14 @@ async fn logging_in_lands_on_home() {
 
     assert_eq!(response.status, StatusCode::SEE_OTHER);
     assert_eq!(response.location.as_deref(), Some("/"));
-    let home = client.get("/").await;
-    assert_eq!(home.status, StatusCode::OK);
-    assert!(home.body.contains(&alice.user.email));
+    assert_eq!(client.get("/").await.status, StatusCode::OK);
+    assert!(
+        client
+            .get("/account")
+            .await
+            .body
+            .contains(&alice.user.email)
+    );
 }
 
 #[tokio::test]

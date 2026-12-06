@@ -12,7 +12,7 @@ test("a logged-out visit is sent to log in and returned after", async ({ page, f
   await page.getByRole("button", { name: "Log in" }).click();
 
   await expect(page).toHaveURL("/?tab=sets");
-  await expect(page.getByText(`Logged in as ${handle.user.email}`)).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1, name: "Today" })).toBeVisible();
 });
 
 test("a next that leaves the site is ignored", async ({ page, fixture }) => {
@@ -70,6 +70,7 @@ test("the password can be shown and hidden", async ({ page }) => {
 
 test("logging out ends the login", async ({ page, fixture }) => {
   await logIn(page, await fixture("user"));
+  await page.getByRole("link", { name: "Account" }).click();
 
   await page.getByRole("button", { name: "Log out" }).click();
 

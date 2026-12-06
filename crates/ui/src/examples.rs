@@ -29,6 +29,7 @@ pub fn all() -> impl Iterator<Item = &'static Example> {
         .chain(crate::components::examples())
         .chain(crate::text::EXAMPLES)
         .chain(crate::blocks::examples())
+        .chain(crate::shell::examples())
 }
 
 /// Finds an example by its component and name.

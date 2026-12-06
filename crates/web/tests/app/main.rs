@@ -5,10 +5,11 @@
 
 mod login;
 mod logout;
+mod shell;
 mod signup;
 mod support;
 
-use support::{TestApp, TestClient, select};
+use support::{TestApp, select};
 use topcoat::router::StatusCode;
 
 #[tokio::test]
@@ -31,28 +32,37 @@ async fn pages_render_inside_the_document_shell() {
 }
 
 #[tokio::test]
-async fn home_is_the_logged_in_users_placeholder() {
+async fn pages_link_the_web_app_manifest() {
     let app = TestApp::new().await;
     let alice = app.load("user", "alice").await;
-    let client = TestClient::logged_in(&app, &alice).await;
+    let client = support::TestClient::logged_in(&app, &alice).await;
 
-    let response = client.get("/").await;
+    for response in [app.get("/login").await, client.get("/workouts").await] {
+        let html = response.html();
+        let link = html
+            .select(&select("head link[rel=manifest]"))
+            .next()
+            .unwrap();
+        assert_eq!(link.attr("href"), Some("/manifest.webmanifest"));
+    }
+}
+
+#[tokio::test]
+async fn the_manifest_is_served_logged_out_and_scopes_the_web_app_to_the_whole_site() {
+    let app = TestApp::new().await;
+
+    let response = app.get("/manifest.webmanifest").await;
 
     assert_eq!(response.status, StatusCode::OK);
-    assert_eq!(response.text("main h1").unwrap(), "Chalkbook");
     assert_eq!(
-        response.text("main p").unwrap(),
-        "Logged in as alice@example.test"
+        response.content_type.as_deref(),
+        Some("application/manifest+json")
     );
-    assert!(
-        response
-            .html()
-            .select(&select(
-                r#"form[method=post][action="/logout"] button[type=submit]"#
-            ))
-            .next()
-            .is_some()
-    );
+    let manifest: serde_json::Value = serde_json::from_str(&response.body).unwrap();
+    assert_eq!(manifest["scope"], "/");
+    assert_eq!(manifest["start_url"], "/");
+    assert_eq!(manifest["display"], "standalone");
+    assert_eq!(manifest["name"], "Chalkbook");
 }
 
 #[tokio::test]

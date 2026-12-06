@@ -86,9 +86,9 @@ async fn signing_up_logs_the_new_user_in() {
 
     assert_eq!(response.status, StatusCode::SEE_OTHER, "{}", response.body);
     assert_eq!(response.location.as_deref(), Some("/"));
-    let home = client.get("/").await;
-    assert_eq!(home.status, StatusCode::OK);
-    assert!(home.body.contains("new+gym@example.test"));
+    assert_eq!(client.get("/").await.status, StatusCode::OK);
+    let account = client.get("/account").await;
+    assert!(account.body.contains("new+gym@example.test"));
     let from_another_browser = app
         .client()
         .post_form(
@@ -277,5 +277,11 @@ async fn signing_up_while_logged_in_replaces_this_browsers_login_with_the_new_us
         )
         .await;
 
-    assert!(client.get("/").await.body.contains("bob@example.test"));
+    assert!(
+        client
+            .get("/account")
+            .await
+            .body
+            .contains("bob@example.test")
+    );
 }
