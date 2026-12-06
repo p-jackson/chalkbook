@@ -1,5 +1,3 @@
-//! `/workouts`: the Workouts tab.
-
 use topcoat::{
     Result,
     context::Cx,
@@ -10,8 +8,6 @@ use ui::{blocks::empty_state::empty_state, shell::Tab};
 
 use crate::shell::shell;
 
-/// The user's Workouts. Until they can be made (a later slice), only its
-/// empty state.
 #[page]
 pub(crate) async fn workouts_page(cx: &Cx) -> Result<impl View> {
     Ok(view! {

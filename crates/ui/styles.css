@@ -93,18 +93,12 @@
   padding-left: max(--spacing(4), env(safe-area-inset-left));
 }
 
-/* How far the floating bars sit from the screen's edges. At the bottom it's
-   inside the home indicator's safe area, as iOS's own floating tab bars are,
-   but never closer to the edge than 16px. */
 @utility bar-inset {
   padding-right: max(--spacing(4), env(safe-area-inset-right));
   padding-bottom: max(--spacing(4), calc(env(safe-area-inset-bottom) - --spacing(3)));
   padding-left: max(--spacing(4), env(safe-area-inset-left));
 }
 
-/* A logged-in page's padding: `screen-inset`, but with room at the bottom for
-   the floating bars (`bar-inset` and the bar's 64px) and a gap above them, so
-   the end of the page can scroll clear of them. */
 @utility shell-inset {
   padding-top: max(--spacing(6), env(safe-area-inset-top));
   padding-right: max(--spacing(4), env(safe-area-inset-right));

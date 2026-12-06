@@ -1,5 +1,3 @@
-//! `app_shell`: the frame of every logged-in page.
-
 use topcoat::{
     Result,
     context::Cx,

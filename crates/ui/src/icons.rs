@@ -1,12 +1,5 @@
-//! The app's icons, as inline SVG for Topcoat's `icon` component.
-//!
-//! Drawn from [Lucide](https://lucide.dev) (ISC licence) and copied in by hand
-//! rather than through Iconify, so the build downloads nothing. Each is a
-//! 24×24 outline stroked in `currentColor`, so it takes the text colour.
-
 use topcoat::{icon::IconData, view::svg::ViewBox};
 
-/// Lucide's attributes for an outline icon, around its paths.
 macro_rules! outline {
     ($($path:literal),+ $(,)?) => {
         IconData::unescaped_unchecked(

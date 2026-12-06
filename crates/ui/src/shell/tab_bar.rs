@@ -1,5 +1,3 @@
-//! `tab_bar`: the four tabs, with the current one marked.
-
 use topcoat::{
     Result,
     context::Cx,

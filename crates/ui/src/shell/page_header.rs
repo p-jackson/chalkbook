@@ -1,5 +1,3 @@
-//! `page_header`: a logged-in page's title, and on tab roots the Account avatar.
-
 use topcoat::{
     Result,
     context::Cx,
@@ -37,7 +35,6 @@ pub async fn page_header(
     })
 }
 
-/// The letter the avatar shows: the email's first, capitalised.
 fn initial(email: &str) -> String {
     email
         .chars()

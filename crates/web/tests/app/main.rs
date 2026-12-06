@@ -48,10 +48,9 @@ async fn pages_link_the_web_app_manifest() {
 }
 
 #[tokio::test]
-async fn the_manifest_scopes_the_web_app_to_the_whole_site() {
+async fn the_manifest_is_served_logged_out_and_scopes_the_web_app_to_the_whole_site() {
     let app = TestApp::new().await;
 
-    // Logged out: browsers fetch the manifest without cookies.
     let response = app.get("/manifest.webmanifest").await;
 
     assert_eq!(response.status, StatusCode::OK);

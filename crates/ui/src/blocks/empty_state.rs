@@ -1,5 +1,3 @@
-//! `empty_state`: what a list or page shows before there's anything in it.
-
 use topcoat::{
     Result,
     context::Cx,

@@ -1,5 +1,3 @@
-//! `/sessions`: the Sessions tab.
-
 use topcoat::{
     Result,
     context::Cx,
@@ -10,8 +8,6 @@ use ui::{blocks::empty_state::empty_state, shell::Tab};
 
 use crate::shell::shell;
 
-/// Every Session, newest first. Until Sessions can be logged (a later slice),
-/// only its empty state.
 #[page]
 pub(crate) async fn sessions_page(cx: &Cx) -> Result<impl View> {
     Ok(view! {

@@ -57,13 +57,12 @@ test("back follows a local ?back= and ignores one that leaves the site", async (
 test("the tab bar floats at the bottom of the screen", async ({ page, fixture }) => {
   await logIn(page, await fixture("user"));
 
-  // The gap between the tab bar's bottom edge and the viewport's.
-  const gap = await page
+  const gapBelowTabBar = await page
     .getByRole("navigation", { name: "Tabs" })
     .evaluate((nav) => window.innerHeight - nav.getBoundingClientRect().bottom);
 
-  expect(gap).toBeGreaterThanOrEqual(16);
-  expect(gap).toBeLessThanOrEqual(48);
+  expect(gapBelowTabBar).toBeGreaterThanOrEqual(16);
+  expect(gapBelowTabBar).toBeLessThanOrEqual(48);
 });
 
 test("healthz reports the database is up", async ({ request }) => {
@@ -73,20 +72,12 @@ test("healthz reports the database is up", async ({ request }) => {
   expect(await response.text()).toBe("ok");
 });
 
-for (const tab of TABS) {
-  test(`the ${tab.name} tab's empty state`, { tag: "@visual" }, async ({ page, fixture }) => {
-    await logIn(page, await fixture("user", { user: "jo" }));
-    await page.goto(tab.path);
-    await fontsLoaded(page);
-
-    await expect(page).toHaveScreenshot(`${tab.name.toLowerCase()}.png`);
-  });
-}
-
-test("the account page's layout", { tag: "@visual" }, async ({ page, fixture }) => {
+test("each tab root's empty state and the account page", { tag: "@visual" }, async ({ page, fixture }) => {
   await logIn(page, await fixture("user", { user: "jo" }));
-  await page.goto("/account");
-  await fontsLoaded(page);
 
-  await expect(page).toHaveScreenshot("account.png");
+  for (const { name, path } of [...TABS, { name: "Account", path: "/account" }]) {
+    await page.goto(path);
+    await fontsLoaded(page);
+    await expect.soft(page).toHaveScreenshot(`${name.toLowerCase()}.png`);
+  }
 });

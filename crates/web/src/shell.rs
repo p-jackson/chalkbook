@@ -1,6 +1,3 @@
-//! The frame every logged-in page renders inside: [`shell`] fills in `ui`'s
-//! `app_shell` with the app's routes (Prototype: app shell and navigation, #21).
-
 use topcoat::{
     Result,
     context::Cx,
@@ -15,23 +12,16 @@ use crate::{
     pool,
 };
 
-/// A drill-down page's hierarchical parent: where its back button goes unless
-/// the request's `?back=` says otherwise.
 pub(crate) struct Parent {
     pub(crate) href: String,
-    /// The parent page's title, as in "Back to Today".
     pub(crate) title: &'static str,
 }
 
-/// `?back=<local path>`: where a page reached from several places came from.
 #[query_params]
 struct BackQuery {
     back: Option<String>,
 }
 
-/// A logged-in page titled `title`, under `tab`. A tab root has no `parent`
-/// and shows the Account avatar; a drill-down page has a `parent` and a back
-/// button instead.
 #[component]
 pub(crate) async fn shell(
     cx: &Cx,
@@ -63,7 +53,6 @@ pub(crate) async fn shell(
     })
 }
 
-/// The request's `?back=` if it's a path on this site, or else `parent`.
 fn back_link(cx: &Cx, parent: Parent) -> BackLink {
     let back = query_params::<BackQuery>(cx)
         .ok()

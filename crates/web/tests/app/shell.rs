@@ -1,11 +1,7 @@
-//! The app shell (#29): the tab roots' empty states, the tab bar on every
-//! logged-in page, the Account avatar, `/account`, and back buttons.
-
 use topcoat::router::StatusCode;
 
 use crate::support::{TestApp, TestClient, TestResponse, select};
 
-/// Each tab's root: its path, title, and its empty state's heading.
 const TAB_ROOTS: [(&str, &str, &str); 4] = [
     ("/", "Today", "No Workouts yet"),
     ("/sessions", "Sessions", "No Sessions yet"),
@@ -13,7 +9,6 @@ const TAB_ROOTS: [(&str, &str, &str); 4] = [
     ("/progress", "Progress", "Nothing yet"),
 ];
 
-/// Every logged-in page in this slice, and the tab it belongs to.
 const PAGES: [(&str, &str); 5] = [
     ("/", "Today"),
     ("/sessions", "Sessions"),
@@ -22,8 +17,7 @@ const PAGES: [(&str, &str); 5] = [
     ("/account", "Today"),
 ];
 
-/// The tab bar's links as (label, href, whether it's marked current).
-fn tabs(response: &TestResponse) -> Vec<(String, String, bool)> {
+fn tab_links(response: &TestResponse) -> Vec<(String, String, bool)> {
     response
         .html()
         .select(&select(r#"nav[aria-label="Tabs"] a"#))
@@ -37,8 +31,7 @@ fn tabs(response: &TestResponse) -> Vec<(String, String, bool)> {
         .collect()
 }
 
-/// The back button's (href, accessible label), if the page has one.
-fn back(response: &TestResponse) -> Option<(String, String)> {
+fn back_button(response: &TestResponse) -> Option<(String, String)> {
     let html = response.html();
     let link = html.select(&select(r#"a[aria-label^="Back"]"#)).next()?;
     Some((
@@ -84,7 +77,7 @@ async fn every_page_links_to_every_tab_and_marks_its_own() {
         .into_iter()
         .map(|(label, href)| (label.to_owned(), href.to_owned(), label == current))
         .collect();
-        assert_eq!(tabs(&response), expected, "{path}");
+        assert_eq!(tab_links(&response), expected, "{path}");
     }
 }
 
@@ -104,7 +97,7 @@ async fn tab_roots_link_to_the_account_and_have_no_back_button() {
             .unwrap_or_else(|| panic!("{path} has no Account link"));
         assert_eq!(avatar.attr("href"), Some("/account"), "{path}");
         assert_eq!(avatar.text().collect::<String>().trim(), "A", "{path}");
-        assert_eq!(back(&response), None, "{path}");
+        assert_eq!(back_button(&response), None, "{path}");
     }
 }
 
@@ -128,7 +121,7 @@ async fn the_account_page_shows_the_email_and_logs_out() {
     ));
     assert!(!has(&response, r#"a[aria-label="Account"]"#));
     assert_eq!(
-        back(&response),
+        back_button(&response),
         Some(("/".to_owned(), "Back to Today".to_owned()))
     );
 }
@@ -159,7 +152,7 @@ async fn a_local_back_overrides_the_parent() {
         let response = client.get(&format!("/account?back={back_param}")).await;
 
         assert_eq!(
-            back(&response),
+            back_button(&response),
             Some((expected.to_owned(), "Back".to_owned())),
             "{back_param}"
         );
@@ -183,7 +176,7 @@ async fn a_back_that_leaves_the_site_falls_back_to_the_parent() {
 
         assert_eq!(response.status, StatusCode::OK, "{back_param}");
         assert_eq!(
-            back(&response),
+            back_button(&response),
             Some(("/".to_owned(), "Back to Today".to_owned())),
             "{back_param}"
         );

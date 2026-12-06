@@ -1,5 +1,3 @@
-//! `back_button`: the round up-link beside the tab bar on drill-down pages.
-
 use topcoat::{
     Result,
     context::Cx,

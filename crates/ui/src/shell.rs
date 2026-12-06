@@ -1,13 +1,10 @@
-//! The logged-in app's navigation shell, from Prototype: app shell and
-//! navigation (#21), variant D: a page header, and floating at the bottom a
-//! tab bar with, on drill-down pages, a back button beside it.
-//!
-//! `web` decides which tab a page belongs to and where its links go, and
-//! passes them in; nothing here knows the app's routes.
-
+/// The frame of every logged-in page.
 pub mod app_shell;
+/// The round up-link beside the tab bar on drill-down pages.
 pub mod back_button;
+/// A logged-in page's title, and on tab roots the Account avatar.
 pub mod page_header;
+/// The four tabs, with the current one marked.
 pub mod tab_bar;
 
 use topcoat::icon::IconData;
@@ -86,7 +83,6 @@ pub struct AccountLink {
     pub email: String,
 }
 
-/// Links to nowhere, for examples.
 fn example_links() -> TabLinks {
     TabLinks {
         today: "#today".to_owned(),
@@ -96,7 +92,6 @@ fn example_links() -> TabLinks {
     }
 }
 
-/// Every shell component's named examples, for `/_playground`.
 pub(crate) fn examples() -> impl Iterator<Item = &'static Example> {
     tab_bar::EXAMPLES
         .iter()

@@ -1,6 +1,3 @@
-//! `/account`: who's logged in, and logging out. Reached from the avatar on
-//! each tab root, and under the Today tab.
-
 use topcoat::{
     Result,
     context::Cx,
