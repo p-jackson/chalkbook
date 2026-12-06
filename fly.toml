@@ -1,0 +1,42 @@
+# chalkbook.fly.dev (ADR 0007): exactly one Machine with the `data` volume in
+# syd, suspended when idle. Never scale past one Machine and always deploy with
+# --ha=false: a second Machine would get its own empty volume. See docs/runbook.md.
+
+app = "chalkbook"
+primary_region = "syd"
+# Litestream passes the signal on to chalkbook, waits for it to finish its
+# requests, then syncs the last of the WAL to Tigris. Fly's 5s default would
+# cut that short.
+kill_signal = "SIGTERM"
+kill_timeout = "30s"
+
+[build]
+dockerfile = "Dockerfile"
+
+[env]
+HOST = "0.0.0.0"
+PORT = "8080"
+DATABASE_PATH = "/data/chalkbook.db"
+RUST_LOG = "info"
+
+[mounts]
+source = "data"
+destination = "/data"
+
+[http_service]
+internal_port = 8080
+force_https = true
+auto_stop_machines = "suspend"
+auto_start_machines = true
+min_machines_running = 0
+
+[[http_service.checks]]
+method = "GET"
+path = "/healthz"
+interval = "30s"
+timeout = "5s"
+grace_period = "10s"
+
+[[vm]]
+size = "shared-cpu-1x"
+memory = "512mb"

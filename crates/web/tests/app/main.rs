@@ -9,7 +9,7 @@ mod shell;
 mod signup;
 mod support;
 
-use support::{TestApp, select};
+use support::{TestApp, TestClient, select};
 use topcoat::router::StatusCode;
 
 #[tokio::test]
@@ -35,7 +35,7 @@ async fn pages_render_inside_the_document_shell() {
 async fn pages_link_the_web_app_manifest() {
     let app = TestApp::new().await;
     let alice = app.load("user", "alice").await;
-    let client = support::TestClient::logged_in(&app, &alice).await;
+    let client = TestClient::logged_in(&app, &alice).await;
 
     for response in [app.get("/login").await, client.get("/workouts").await] {
         let html = response.html();
@@ -140,6 +140,63 @@ async fn healthz_fails_when_the_database_is_unreachable() {
     let response = app.get("/healthz").await;
 
     assert_eq!(response.status, StatusCode::INTERNAL_SERVER_ERROR);
+}
+
+#[tokio::test]
+async fn wake_is_an_uncached_no_content_without_a_login() {
+    let app = TestApp::new().await;
+
+    let response = app.get("/wake").await;
+
+    assert_eq!(response.status, StatusCode::NO_CONTENT);
+    assert_eq!(response.cache_control.as_deref(), Some("no-store"));
+    assert!(
+        response.set_cookies.is_empty(),
+        "{:?}",
+        response.set_cookies
+    );
+    assert_eq!(response.body, "");
+}
+
+#[tokio::test]
+async fn wake_answers_without_the_database() {
+    let app = TestApp::new().await;
+    app.pool.close().await;
+
+    assert_eq!(app.get("/wake").await.status, StatusCode::NO_CONTENT);
+}
+
+#[tokio::test]
+async fn wake_does_not_extend_a_login() {
+    let app = TestApp::new().await;
+    let alice = app.load("user", "alice").await;
+    let client = TestClient::logged_in(&app, &alice).await;
+    // A day on, the next page request re-issues the cookie (see `login.rs`).
+    app.set_now(support::now_plus(25 * support::HOUR_MILLIS));
+
+    let woken = client.get("/wake").await;
+    let page = client.get("/").await;
+
+    assert_eq!(woken.status, StatusCode::NO_CONTENT);
+    assert!(woken.set_cookies.is_empty(), "{:?}", woken.set_cookies);
+    assert_eq!(page.status, StatusCode::OK);
+    assert_eq!(page.set_cookies.len(), 1, "the wake used up the extension");
+}
+
+#[tokio::test]
+async fn the_document_shell_wakes_the_machine_when_the_tab_is_shown() {
+    let app = TestApp::new().await;
+
+    let response = app.get("/login").await;
+
+    let html = response.html();
+    let wake = html
+        .select(&select("head script:not([src])"))
+        .map(|script| script.text().collect::<String>())
+        .find(|script| script.contains("fetch(\"/wake\""))
+        .unwrap_or_else(|| panic!("no wake script in {}", response.body));
+    assert!(wake.contains("visibilitychange"), "{wake}");
+    assert!(wake.contains("pageshow"), "{wake}");
 }
 
 #[tokio::test]

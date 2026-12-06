@@ -32,6 +32,7 @@ pub(crate) struct TestResponse {
     pub(crate) status: StatusCode,
     pub(crate) content_type: Option<String>,
     pub(crate) location: Option<String>,
+    pub(crate) cache_control: Option<String>,
     pub(crate) set_cookies: Vec<String>,
     pub(crate) body: String,
 }
@@ -61,7 +62,7 @@ pub(crate) fn select(selector: &str) -> Selector {
 impl TestApp {
     pub(crate) async fn new() -> Self {
         let dir = tempfile::tempdir().unwrap();
-        let pool = web::cli::open_database(&dir.path().join("test.db"))
+        let pool = web::cli::open_database(&dir.path().join("test.db"), db::IfMissing::Create)
             .await
             .unwrap();
         let router = web::router(pool.clone(), Clock::Frozen(NOW), assets());
@@ -104,6 +105,7 @@ impl TestApp {
         };
         let content_type = header("content-type");
         let location = header("location");
+        let cache_control = header("cache-control");
         let set_cookies = response
             .headers()
             .get_all("set-cookie")
@@ -115,6 +117,7 @@ impl TestApp {
             status,
             content_type,
             location,
+            cache_control,
             set_cookies,
             body: String::from_utf8_lossy(&bytes).into_owned(),
         }

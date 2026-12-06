@@ -1,0 +1,25 @@
+# Litestream's config (ADR 0007). The image installs it as /etc/litestream.yml
+# for the entrypoint's restore and for `litestream replicate`; the restore drill
+# passes it with -config. Litestream expands ${VAR} from the environment: on
+# Fly, the secrets `fly storage create` set, plus DATABASE_PATH from fly.toml.
+
+# Snapshots are taken daily and kept 30 days, and the finer-grained files
+# between them are kept as long as the snapshots they build on, so a
+# point-in-time restore reaches back 30 days. Fly's volume snapshots are the
+# independent second copy, also kept 30 days.
+snapshot:
+  interval: 24h
+  retention: 720h
+
+dbs:
+  - path: ${DATABASE_PATH}
+    replica:
+      # Without `type`, Litestream assumes a local file replica.
+      type: s3
+      bucket: ${BUCKET_NAME}
+      path: chalkbook.db
+      # Litestream doesn't read the endpoint or region from the AWS_*
+      # variables itself; credentials it does (AWS_ACCESS_KEY_ID and
+      # AWS_SECRET_ACCESS_KEY).
+      endpoint: ${AWS_ENDPOINT_URL_S3}
+      region: ${AWS_REGION}

@@ -9,7 +9,9 @@ use tempfile::TempDir;
 
 async fn database() -> (TempDir, db::Pool) {
     let dir = tempfile::tempdir().unwrap();
-    let pool = db::connect(&dir.path().join("fixtures.db")).await.unwrap();
+    let pool = db::connect(&dir.path().join("fixtures.db"), db::IfMissing::Create)
+        .await
+        .unwrap();
     db::migrate(&pool).await.unwrap();
     (dir, pool)
 }

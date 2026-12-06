@@ -1,8 +1,14 @@
-use std::{path::Path, time::Duration};
+use std::{
+    collections::HashSet,
+    io,
+    path::{Path, PathBuf},
+    time::Duration,
+};
 
+use domain::model::Instant;
 use sqlx::{
     SqliteConnection, Transaction,
-    migrate::{MigrateError, Migrator},
+    migrate::{Migrate as _, MigrateError, Migrator},
     sqlite::{SqliteConnectOptions, SqliteJournalMode, SqlitePoolOptions, SqliteSynchronous},
 };
 
@@ -25,12 +31,32 @@ pub type Error = sqlx::Error;
 
 static MIGRATOR: Migrator = sqlx::migrate!();
 
-/// Opens (creating if missing) the SQLite database at `path` with the settings
-/// every Chalkbook connection uses.
-pub async fn connect(path: &Path) -> Result<Pool, Error> {
+/// sqlx's bookkeeping table, where [`migrate`] records each applied migration.
+const MIGRATIONS_TABLE: &str = "_sqlx_migrations";
+
+/// Whether [`connect`] may create the database file.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum IfMissing {
+    /// Create an empty database. For tests, fixtures, local development and
+    /// production's very first deploy.
+    Create,
+    /// Fail. Production's default: a database that should have been restored
+    /// from the replica but wasn't must stop the boot, not start an empty one.
+    Fail,
+}
+
+/// Opens the SQLite database at `path` with the settings every Chalkbook
+/// connection uses, creating it only if `if_missing` says so.
+pub async fn connect(path: &Path, if_missing: IfMissing) -> Result<Pool, Error> {
+    if if_missing == IfMissing::Fail && !path.try_exists()? {
+        return Err(Error::Io(io::Error::new(
+            io::ErrorKind::NotFound,
+            format!("there is no database at {}", path.display()),
+        )));
+    }
     let options = SqliteConnectOptions::new()
         .filename(path)
-        .create_if_missing(true)
+        .create_if_missing(if_missing == IfMissing::Create)
         .journal_mode(SqliteJournalMode::Wal)
         .synchronous(SqliteSynchronous::Normal)
         .foreign_keys(true)
@@ -42,6 +68,66 @@ pub async fn connect(path: &Path) -> Result<Pool, Error> {
 /// Applies every pending migration. Runs at startup, before the server listens.
 pub async fn migrate(pool: &Pool) -> Result<(), MigrateError> {
     MIGRATOR.run(pool).await
+}
+
+/// Where the database stands against the migrations embedded in this binary.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MigrationState {
+    /// No migration has been applied: a new, empty database.
+    Empty,
+    /// Every embedded migration has been applied.
+    Current,
+    /// Some migrations were applied before and at least one is pending: the
+    /// data is about to change shape.
+    Pending,
+}
+
+/// Compares the migrations recorded in the database with the embedded ones.
+/// Creates sqlx's bookkeeping table if it's missing, as [`migrate`] would.
+pub async fn migration_state(pool: &Pool) -> Result<MigrationState, MigrateError> {
+    let mut conn = pool.acquire().await?;
+    conn.ensure_migrations_table(MIGRATIONS_TABLE).await?;
+    let applied: HashSet<i64> = conn
+        .list_applied_migrations(MIGRATIONS_TABLE)
+        .await?
+        .into_iter()
+        .map(|migration| migration.version)
+        .collect();
+    if applied.is_empty() {
+        return Ok(MigrationState::Empty);
+    }
+    let pending = MIGRATOR
+        .iter()
+        .filter(|migration| !migration.migration_type.is_down_migration())
+        .any(|migration| !applied.contains(&migration.version));
+    Ok(if pending {
+        MigrationState::Pending
+    } else {
+        MigrationState::Current
+    })
+}
+
+/// Writes a consistent copy of the whole database into the existing directory
+/// `dir` with `VACUUM INTO`, named for `at` in UTC (`20261206T101500.123Z.db`,
+/// so names sort by time), and returns its path. Fails if that file exists.
+pub async fn copy_into(pool: &Pool, dir: &Path, at: Instant) -> Result<PathBuf, Error> {
+    let millis = at.unix_millis();
+    let seconds = millis.div_euclid(1000);
+    let stamp = sqlx::query_scalar!(
+        r#"SELECT strftime('%Y%m%dT%H%M%S', ?, 'unixepoch') AS "stamp!: String""#,
+        seconds
+    )
+    .fetch_one(pool)
+    .await?;
+    let path = dir.join(format!("{stamp}.{:03}Z.db", millis.rem_euclid(1000)));
+    let target = path.to_str().ok_or_else(|| {
+        Error::Io(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            format!("{} isn't valid UTF-8", path.display()),
+        ))
+    })?;
+    sqlx::query!("VACUUM INTO ?", target).execute(pool).await?;
+    Ok(path)
 }
 
 /// A write transaction, opened with `BEGIN IMMEDIATE` so it takes the write lock

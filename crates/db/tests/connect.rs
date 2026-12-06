@@ -29,7 +29,7 @@ async fn connect_creates_the_file_with_wal_and_the_connection_settings() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("chalkbook.db");
 
-    let pool = db::connect(&path).await.unwrap();
+    let pool = db::connect(&path, db::IfMissing::Create).await.unwrap();
 
     assert!(path.is_file());
     assert_eq!(pragma(&pool, "journal_mode", "journal_mode").await, "wal");
@@ -45,7 +45,9 @@ async fn connect_creates_the_file_with_wal_and_the_connection_settings() {
 #[tokio::test]
 async fn migrate_records_migrations_in_the_database() {
     let dir = tempfile::tempdir().unwrap();
-    let pool = db::connect(&dir.path().join("chalkbook.db")).await.unwrap();
+    let pool = db::connect(&dir.path().join("chalkbook.db"), db::IfMissing::Create)
+        .await
+        .unwrap();
 
     db::migrate(&pool).await.unwrap();
     db::migrate(&pool).await.unwrap();
@@ -67,7 +69,7 @@ async fn migrate_records_migrations_in_the_database() {
 async fn write_tx_holds_the_write_lock_from_the_start() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("chalkbook.db");
-    let pool = db::connect(&path).await.unwrap();
+    let pool = db::connect(&path, db::IfMissing::Create).await.unwrap();
 
     let tx = db::write_tx(&pool).await.unwrap();
 
@@ -89,7 +91,112 @@ async fn write_tx_holds_the_write_lock_from_the_start() {
 #[tokio::test]
 async fn ping_answers() {
     let dir = tempfile::tempdir().unwrap();
-    let pool = db::connect(&dir.path().join("chalkbook.db")).await.unwrap();
+    let pool = db::connect(&dir.path().join("chalkbook.db"), db::IfMissing::Create)
+        .await
+        .unwrap();
 
     db::health::ping(&pool).await.unwrap();
+}
+
+#[tokio::test]
+async fn connect_without_create_refuses_a_missing_file_and_leaves_it_missing() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("chalkbook.db");
+
+    let error = db::connect(&path, db::IfMissing::Fail).await.unwrap_err();
+
+    assert!(
+        error.to_string().contains("there is no database at"),
+        "{error}"
+    );
+    assert!(!path.exists());
+}
+
+#[tokio::test]
+async fn connect_without_create_opens_an_existing_file() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("chalkbook.db");
+    let created = db::connect(&path, db::IfMissing::Create).await.unwrap();
+    created.close().await;
+
+    let pool = db::connect(&path, db::IfMissing::Fail).await.unwrap();
+
+    db::health::ping(&pool).await.unwrap();
+}
+
+/// Runs SQL with no compile-time form: `_sqlx_migrations` is created at
+/// runtime, so it isn't in the offline metadata.
+async fn execute(pool: &SqlitePool, sql: &'static str) {
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "_sqlx_migrations is created at runtime, so it isn't in the offline metadata"
+    )]
+    sqlx::query(sql).execute(pool).await.unwrap();
+}
+
+#[tokio::test]
+async fn migration_state_is_empty_then_current() {
+    let dir = tempfile::tempdir().unwrap();
+    let pool = db::connect(&dir.path().join("chalkbook.db"), db::IfMissing::Create)
+        .await
+        .unwrap();
+
+    assert_eq!(
+        db::migration_state(&pool).await.unwrap(),
+        db::MigrationState::Empty
+    );
+    db::migrate(&pool).await.unwrap();
+    assert_eq!(
+        db::migration_state(&pool).await.unwrap(),
+        db::MigrationState::Current
+    );
+}
+
+#[tokio::test]
+async fn migration_state_is_pending_when_an_embedded_migration_is_unapplied() {
+    let dir = tempfile::tempdir().unwrap();
+    let pool = db::connect(&dir.path().join("chalkbook.db"), db::IfMissing::Create)
+        .await
+        .unwrap();
+    db::migrate(&pool).await.unwrap();
+    // Pretend the database was last migrated by an older binary: an earlier
+    // migration is applied, and every embedded one is still to come.
+    execute(
+        &pool,
+        "INSERT INTO _sqlx_migrations (version, description, success, checksum, execution_time) \
+         VALUES (1, 'older', TRUE, x'00', 0)",
+    )
+    .await;
+    execute(&pool, "DELETE FROM _sqlx_migrations WHERE version <> 1").await;
+
+    assert_eq!(
+        db::migration_state(&pool).await.unwrap(),
+        db::MigrationState::Pending
+    );
+}
+
+#[tokio::test]
+async fn copy_into_writes_a_complete_copy_named_for_the_time() {
+    let dir = tempfile::tempdir().unwrap();
+    let pool = db::connect(&dir.path().join("chalkbook.db"), db::IfMissing::Create)
+        .await
+        .unwrap();
+    db::migrate(&pool).await.unwrap();
+    let copies = dir.path().join("copies");
+    std::fs::create_dir(&copies).unwrap();
+    // 2026-01-05T09:00:00.042Z
+    let at = domain::model::Instant::from_unix_millis(1_767_603_600_042);
+
+    let copy = db::copy_into(&pool, &copies, at).await.unwrap();
+
+    assert_eq!(copy, copies.join("20260105T090000.042Z.db"));
+    let reopened = db::connect(&copy, db::IfMissing::Fail).await.unwrap();
+    assert_eq!(
+        db::migration_state(&reopened).await.unwrap(),
+        db::MigrationState::Current
+    );
+    assert!(
+        db::copy_into(&pool, &copies, at).await.is_err(),
+        "VACUUM INTO overwrote an existing copy"
+    );
 }

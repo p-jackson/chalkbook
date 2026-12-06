@@ -86,6 +86,14 @@ enum Task {
         user: String,
     },
     #[command(
+        about = "Bundle a built `chalkbook` binary's assets into `assets/` next to it, where it \
+                 loads them from. The Dockerfile runs this on the release build"
+    )]
+    Bundle {
+        #[arg(help = "The built binary")]
+        binary: PathBuf,
+    },
+    #[command(
         about = "The `@visual` baselines changed since the merge-base with the PR's base branch, \
                  as before/after pairs in `target/pr-shots/`, with the Screenshots markdown and \
                  `gh --attach` arguments. Checks nothing"
@@ -193,6 +201,7 @@ fn main() -> anyhow::Result<()> {
         } => e2e(&workspace, project, update_snapshots, &playwright_args),
         Task::Dev { fixture, user } => dev(&workspace, fixture.as_deref(), &user),
         Task::Comments { allow_comments } => new_comments(&workspace, allow_comments),
+        Task::Bundle { binary } => bundle_assets(&workspace, &binary),
         Task::PrShots { base } => pr_shots::run(&workspace.root, &workspace.target, &base),
     }
 }
@@ -444,7 +453,14 @@ fn dev(workspace: &Workspace, fixture: Option<&str>, user: &str) -> anyhow::Resu
         database.display()
     );
     let mut server = Command::new(chalkbook)
-        .args(["serve", "--port", "0", "--frozen-clock", FROZEN_NOW])
+        .args([
+            "serve",
+            "--port",
+            "0",
+            "--frozen-clock",
+            FROZEN_NOW,
+            "--init-db",
+        ])
         .env("DATABASE_PATH", &database)
         .env("NO_COLOR", "1")
         .stdout(Stdio::piped())
@@ -501,18 +517,27 @@ fn build_chalkbook(workspace: &Workspace) -> anyhow::Result<PathBuf> {
         "--features",
         "test-support",
     ]))?;
-    let profile_dir = workspace.target.join("debug");
-    let binary = profile_dir.join(format!("chalkbook{}", std::env::consts::EXE_SUFFIX));
+    let binary = workspace
+        .target
+        .join("debug")
+        .join(format!("chalkbook{}", std::env::consts::EXE_SUFFIX));
+    bundle_assets(workspace, &binary)?;
+    Ok(binary)
+}
+
+fn bundle_assets(workspace: &Workspace, binary: &Path) -> anyhow::Result<()> {
     let bytes =
-        std::fs::read(&binary).with_context(|| format!("couldn't read {}", binary.display()))?;
+        std::fs::read(binary).with_context(|| format!("couldn't read {}", binary.display()))?;
+    let out = binary
+        .parent()
+        .context("the binary has no parent directory")?
+        .join("assets");
     let config = topcoat_asset::BundlerConfig::new()
         .cache_dir(workspace.target.join("topcoat/cache/assets"));
-    if let Err(error) =
-        topcoat_asset::Bundler::new(&config).bundle(&bytes, profile_dir.join("assets"))
-    {
+    if let Err(error) = topcoat_asset::Bundler::new(&config).bundle(&bytes, out) {
         bail!("couldn't bundle chalkbook's assets: {error}");
     }
-    Ok(binary)
+    Ok(())
 }
 
 #[cfg(test)]

@@ -23,7 +23,9 @@ pub(crate) struct TestDb {
 impl TestDb {
     pub(crate) async fn new() -> Self {
         let dir = tempfile::tempdir().unwrap();
-        let pool = db::connect(&dir.path().join("test.db")).await.unwrap();
+        let pool = db::connect(&dir.path().join("test.db"), db::IfMissing::Create)
+            .await
+            .unwrap();
         db::migrate(&pool).await.unwrap();
         Self { pool, _dir: dir }
     }
