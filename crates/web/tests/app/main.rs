@@ -32,6 +32,41 @@ async fn pages_render_inside_the_document_shell() {
 }
 
 #[tokio::test]
+async fn pages_link_the_web_app_manifest() {
+    let app = TestApp::new().await;
+    let alice = app.load("user", "alice").await;
+    let client = support::TestClient::logged_in(&app, &alice).await;
+
+    for response in [app.get("/login").await, client.get("/workouts").await] {
+        let html = response.html();
+        let link = html
+            .select(&select("head link[rel=manifest]"))
+            .next()
+            .unwrap();
+        assert_eq!(link.attr("href"), Some("/manifest.webmanifest"));
+    }
+}
+
+#[tokio::test]
+async fn the_manifest_scopes_the_web_app_to_the_whole_site() {
+    let app = TestApp::new().await;
+
+    // Logged out: browsers fetch the manifest without cookies.
+    let response = app.get("/manifest.webmanifest").await;
+
+    assert_eq!(response.status, StatusCode::OK);
+    assert_eq!(
+        response.content_type.as_deref(),
+        Some("application/manifest+json")
+    );
+    let manifest: serde_json::Value = serde_json::from_str(&response.body).unwrap();
+    assert_eq!(manifest["scope"], "/");
+    assert_eq!(manifest["start_url"], "/");
+    assert_eq!(manifest["display"], "standalone");
+    assert_eq!(manifest["name"], "Chalkbook");
+}
+
+#[tokio::test]
 async fn the_stylesheet_is_served_with_the_theme() {
     let app = TestApp::new().await;
     let html = app.get("/login").await.html();
