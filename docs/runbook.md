@@ -56,8 +56,10 @@ This is done once, by hand. After it, CI deploys.
 1. Deploy with permission to create the database:
 
    ```sh
-   fly deploy --ha=false -e CHALKBOOK_INIT_DB=1
+   fly deploy --ha=false --remote-only -e CHALKBOOK_INIT_DB=1
    ```
+
+   `--remote-only` builds on Fly's builder, as CI does, so the image is built for the Machine's amd64 even from a Mac. Every manual `fly deploy` here uses it, except when it deploys an existing image with `--image`.
 
    In the logs (`fly logs`) you should see:
    - Litestream's `no matching backups found`
@@ -119,7 +121,7 @@ Then destroy the Machine that was attached to the lost volume and deploy:
 
 ```sh
 fly machine destroy <id> --force
-fly deploy --ha=false
+fly deploy --ha=false --remote-only
 ```
 
 On boot, the logs show the restore from Tigris and then `listening`. Check that your data is there.
@@ -170,7 +172,7 @@ This is the second copy, for when Tigris is unusable: the bucket is gone, or the
    ```sh
    fly machine destroy <id> --force
    fly volumes destroy <old volume id>
-   fly deploy --ha=false
+   fly deploy --ha=false --remote-only
    ```
 
 3. The database is on the volume, so the boot skips the restore and Litestream replicates it from there.

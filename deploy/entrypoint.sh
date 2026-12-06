@@ -36,7 +36,7 @@ if [ ! -f "$db" ]; then
     cat >&2 <<MESSAGE
 entrypoint: FATAL: there is no database at $db, and restoring from the
 entrypoint: replica found nothing. Refusing to start with an empty database.
-entrypoint: - If this is the very first deploy: fly deploy -e CHALKBOOK_INIT_DB=1
+entrypoint: - If this is the very first deploy: fly deploy --ha=false --remote-only -e CHALKBOOK_INIT_DB=1
 entrypoint: - Otherwise check the Tigris secrets (BUCKET_NAME, AWS_*) and the
 entrypoint:   replica, and see "Lost volume" in docs/runbook.md.
 MESSAGE
