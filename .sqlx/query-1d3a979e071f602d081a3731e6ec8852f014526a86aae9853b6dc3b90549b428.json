@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE logins SET expires_at = ?, extended_at = ?\n        WHERE token_hash = ? AND user_id = ? AND expires_at > ?",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 5
+    },
+    "nullable": []
+  },
+  "hash": "1d3a979e071f602d081a3731e6ec8852f014526a86aae9853b6dc3b90549b428"
+}

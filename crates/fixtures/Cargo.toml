@@ -10,6 +10,13 @@ license.workspace = true
 [dependencies]
 db.workspace = true
 domain.workspace = true
+getrandom.workspace = true
+serde.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true
+tempfile.workspace = true
+tokio.workspace = true
 
 [lints]
 workspace = true

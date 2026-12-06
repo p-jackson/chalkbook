@@ -1,0 +1,136 @@
+//! Loading fixtures into a database, the way the CLI and tests do.
+
+#![expect(
+    clippy::unwrap_used,
+    reason = "test helpers outside #[test] fns fail the test by panicking"
+)]
+
+use domain::{account::Email, invite::InviteCode};
+use fixtures::{ALL, Error, Fixture, NOW, PASSWORD, PASSWORD_HASH};
+use tempfile::TempDir;
+
+async fn database() -> (TempDir, db::Pool) {
+    let dir = tempfile::tempdir().unwrap();
+    let pool = db::connect(&dir.path().join("fixtures.db")).await.unwrap();
+    db::migrate(&pool).await.unwrap();
+    (dir, pool)
+}
+
+#[tokio::test]
+async fn every_named_fixture_loads_for_several_users_in_one_database() {
+    let (_dir, pool) = database().await;
+
+    for named in ALL {
+        for user in ["alice", "bob"] {
+            let name = format!("{}-{user}", named.name);
+            let handle = (named.build)(NOW, &name).load(&pool).await.unwrap();
+            assert_eq!(handle.user.name, name);
+        }
+    }
+}
+
+#[tokio::test]
+async fn a_user_can_log_in_with_the_handles_credentials() {
+    let (_dir, pool) = database().await;
+
+    let handle = Fixture::at(NOW).user("alice").load(&pool).await.unwrap();
+
+    assert_eq!(handle.user.email, "alice@example.test");
+    assert_eq!(handle.user.password, PASSWORD);
+    let credentials = db::users::credentials(&pool, &Email::parse("alice@example.test").unwrap())
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(credentials.user, handle.user_id());
+    assert_eq!(credentials.password_hash, PASSWORD_HASH);
+}
+
+#[tokio::test]
+async fn the_invites_fixture_has_one_invite_in_each_state() {
+    let (_dir, pool) = database().await;
+
+    let handle = (fixtures::find("invites").unwrap().build)(NOW, "alice")
+        .load(&pool)
+        .await
+        .unwrap();
+
+    let mut tx = db::write_tx(&pool).await.unwrap();
+    for (label, usable) in [("unused", true), ("used", false), ("expired", false)] {
+        let code = InviteCode::parse(&handle.invites[label]).unwrap();
+        let found = db::invites::find_usable(&mut tx, &code.hash(), NOW)
+            .await
+            .unwrap();
+        assert_eq!(found.is_some(), usable, "{label}");
+    }
+}
+
+#[tokio::test]
+async fn the_expired_invite_was_valid_until_yesterday() {
+    let (_dir, pool) = database().await;
+    let handle = (fixtures::find("invites").unwrap().build)(NOW, "alice")
+        .load(&pool)
+        .await
+        .unwrap();
+    let code = InviteCode::parse(&handle.invites["expired"]).unwrap();
+    let two_days_ago = domain::clock::before(NOW, std::time::Duration::from_hours(48));
+
+    let mut tx = db::write_tx(&pool).await.unwrap();
+    let found = db::invites::find_usable(&mut tx, &code.hash(), two_days_ago)
+        .await
+        .unwrap();
+
+    assert!(found.is_some());
+}
+
+#[tokio::test]
+async fn the_handle_prints_as_json() {
+    let (_dir, pool) = database().await;
+
+    let handle = Fixture::at(NOW).user("alice").load(&pool).await.unwrap();
+
+    assert_eq!(
+        serde_json::to_string(&handle).unwrap(),
+        format!(
+            r#"{{"user":{{"id":{},"name":"alice","email":"alice@example.test","password":"fixture-password"}}}}"#,
+            handle.user.id
+        )
+    );
+}
+
+#[tokio::test]
+async fn a_user_name_is_loaded_only_once_per_database() {
+    let (_dir, pool) = database().await;
+    Fixture::at(NOW).user("alice").load(&pool).await.unwrap();
+
+    let again = Fixture::at(NOW).user("Alice").load(&pool).await;
+
+    assert!(matches!(again, Err(Error::UserExists(name)) if name == "Alice"));
+}
+
+#[tokio::test]
+async fn names_that_dont_make_an_email_are_refused() {
+    let (_dir, pool) = database().await;
+
+    for name in ["", "a b", "a@b"] {
+        let result = Fixture::at(NOW).user(name).load(&pool).await;
+
+        assert!(matches!(result, Err(Error::InvalidUserName(_))), "{name:?}");
+    }
+}
+
+#[tokio::test]
+async fn a_fixture_without_a_user_is_refused() {
+    let (_dir, pool) = database().await;
+
+    let result = Fixture::at(NOW).load(&pool).await;
+
+    assert!(matches!(result, Err(Error::NoUser)));
+}
+
+#[test]
+fn fixture_names_are_unique() {
+    let mut names: Vec<&str> = ALL.iter().map(|named| named.name).collect();
+    names.sort_unstable();
+    names.dedup();
+    assert_eq!(names.len(), ALL.len());
+}

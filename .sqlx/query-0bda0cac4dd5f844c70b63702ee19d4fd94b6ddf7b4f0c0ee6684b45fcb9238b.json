@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO logins (token_hash, user_id, created_at, expires_at, extended_at)\n        VALUES (?, ?, ?, ?, ?)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 5
+    },
+    "nullable": []
+  },
+  "hash": "0bda0cac4dd5f844c70b63702ee19d4fd94b6ddf7b4f0c0ee6684b45fcb9238b"
+}

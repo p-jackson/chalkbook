@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "DELETE FROM logins WHERE token_hash = ? AND user_id = ?",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": []
+  },
+  "hash": "e605dc6a945f9d0ebce5f88eec3468bc52afd71afad3ff36c898ee9fe961d70c"
+}
