@@ -81,7 +81,7 @@ This is done once, by hand. After it, CI deploys.
 
 3. Create an invite (see **Admin commands**) and sign up at `https://chalkbook.fly.dev`.
 
-4. Wait a minute for Litestream to upload. Then run the restore drill by hand: Actions → **restore drill** → **Run workflow**. Check that it passes.
+4. Wait a minute for Litestream to upload. Then run the restore drill by hand: Actions → **restore drill** → **Run workflow**. Check that it passes. GitHub only offers **Run workflow** once the workflow is on `main`.
 
 ## A deploy fails because a migration failed
 
