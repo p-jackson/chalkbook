@@ -15,6 +15,7 @@ mod healthz;
 pub(crate) mod login;
 pub(crate) mod logout;
 pub(crate) mod signup;
+mod wake;
 
 pub(crate) fn routes() -> RouterBuilder {
     module_router!()

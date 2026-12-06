@@ -1,0 +1,10 @@
+# Only what the image build needs: the workspace's Rust sources, .sqlx/ and deploy/.
+target/
+e2e/
+docs/
+.git/
+.github/
+.claude/
+*.db
+*.db-shm
+*.db-wal

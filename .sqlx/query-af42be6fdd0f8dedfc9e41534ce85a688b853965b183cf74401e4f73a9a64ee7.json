@@ -1,0 +1,21 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT strftime('%Y%m%dT%H%M%S', ?, 'unixepoch') AS \"stamp!: String\"",
+  "describe": {
+    "columns": [
+      {
+        "name": "stamp!: String",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      true
+    ]
+  },
+  "hash": "af42be6fdd0f8dedfc9e41534ce85a688b853965b183cf74401e4f73a9a64ee7"
+}

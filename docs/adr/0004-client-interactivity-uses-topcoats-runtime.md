@@ -11,3 +11,7 @@ Shard and procedure endpoints skip page and layout guards and take untrusted inp
 - **Plain-JS custom elements with no bundler, type-checked by `tsc --checkJs`:** rejected. They are stable and independent of Topcoat, but a second, hand-written client layer outside the framework.
 - **htmx / Alpine:** rejected. A second templating dialect inside `view!` attributes.
 - **Form POST → redirect only, with no shards or procedures:** kept as the default for most writes. It's rejected for Session logging, where a full reload after every set costs scroll position and flow on the phone.
+
+## Exception: the wake script
+
+The document shell in `ui::document` has one hand-written inline script. It fetches `/wake` on `document`'s `visibilitychange` and `window`'s `pageshow`, so a suspended Machine starts resuming before anything is tapped (ADR 0007). The runtime can only bind `@event` handlers to elements, so neither event can be handled its way. The script lives in `ui` because `web` may not contain `<script>` (ADR 0003). Every page's shell has the same script, so the runtime keeps it across client-side navigations. It's the only hand-written script in v1.

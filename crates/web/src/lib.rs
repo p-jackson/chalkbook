@@ -14,6 +14,7 @@ mod auth;
 pub mod cli;
 #[cfg(feature = "test-support")]
 mod playground;
+mod pre_migrate;
 mod shell;
 
 /// Builds the app's router around an open, migrated database.

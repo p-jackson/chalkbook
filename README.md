@@ -48,7 +48,7 @@ It checks that Docker is running before step 1. For quicker loops while you work
 
 ## No comments
 
-Names, types, tests, ADRs, `GLOSSARY.md` and issues carry the explanations, so step 2 fails when the branch adds a comment to Rust, `e2e/` TypeScript, SQL, TOML, CSS or `.github/` YAML. The one exception is `///` (or `/** */`) on an item a library crate exposes publicly: a `pub` item reachable from its `src/lib.rs` through `pub` modules or `pub use`, and its `pub` fields and variants. Write those as public API docs.
+Names, types, tests, ADRs, `GLOSSARY.md` and issues carry the explanations, so step 2 fails when the branch adds a comment to Rust, `e2e/` TypeScript, SQL, TOML, CSS or YAML. The one exception is `///` (or `/** */`) on an item a library crate exposes publicly: a `pub` item reachable from its `src/lib.rs` through `pub` modules or `pub use`, and its `pub` fields and variants. Write those as public API docs.
 
 It only looks at lines added since the merge-base with `main`, or with the PR's base branch in CI, so a comment that was approved once stays approved. To approve one, a human passes `cargo xtask check --allow-comments`, which lists the new comments instead of failing, or adds the `allow-comments` label to the PR. Agents never do either.
 
@@ -67,10 +67,10 @@ Every `ui` component's named examples render at `/_playground` in builds with th
 
 ## Running the app
 
-`chalkbook serve` creates the database if it's missing, applies migrations, and then serves the app. It reads `HOST` (default `127.0.0.1`), `PORT` (default `3000`) and `DATABASE_PATH` (required). The stylesheet is served from an asset bundle next to the binary. `cargo xtask e2e` builds the binary and that bundle, so after it has run:
+`chalkbook serve` applies migrations and then serves the app. It reads `HOST` (default `127.0.0.1`), `PORT` (default `3000`) and `DATABASE_PATH` (required). It never creates a missing database unless you pass `--init-db` (or set `CHALKBOOK_INIT_DB=1`), because in production a missing database means the restore from the backup didn't happen. When migrations are pending on a database that has data, it first copies it into `pre-migrate/` next to it, keeping the last 3. The stylesheet is served from an asset bundle next to the binary. `cargo xtask e2e` builds the binary and that bundle, so after it has run:
 
 ```sh
-DATABASE_PATH=chalkbook.db target/debug/chalkbook serve
+DATABASE_PATH=chalkbook.db target/debug/chalkbook serve --init-db
 ```
 
 The `test-support` feature is test and agent tooling, never in the production build: fixtures, the `fixtures` subcommand, `/_playground`, `--frozen-clock`, the cheapest Argon2 parameters for new password hashes, and a plain `session` cookie in place of `__Host-session` (ADR 0009). Builds read the committed `.sqlx/` metadata (`SQLX_OFFLINE=true` in `.cargo/config.toml`), so they never need a database.
@@ -102,6 +102,7 @@ This builds with `test-support`, loads the named fixture into a fresh database i
 | `crates/fixtures` | Named seed states shared by Rust tests, Playwright and agents: `chalkbook fixtures load <name> --db <file> --user <name>` prints a handle as JSON. |
 | `crates/boundaries` | A `syn` test enforcing the rules the compiler can't check. |
 | `crates/xtask` | The task runner. |
+| `deploy/` | The production entrypoint, Litestream's config and installer, and the restore drill. With `Dockerfile` and `fly.toml` at the root. |
 | `e2e/` | Playwright tests: WebKit at iPhone 15 size, and the visual baselines. The only Node package. |
 | `.sqlx/` | Offline query metadata, so builds never need a database. |
 
@@ -109,6 +110,7 @@ This builds with `test-support`, loads the named fixture into a fresh database i
 
 - [`GLOSSARY.md`](GLOSSARY.md): the domain language. Workout, Session, Set and so on mean exactly what it says.
 - [`docs/adr/`](docs/adr/): architecture decisions.
+- [`docs/runbook.md`](docs/runbook.md): running production at `chalkbook.fly.dev`. Every push to `main` that passes the gate deploys, and a weekly workflow restores the backup to prove it works.
 - [`AGENTS.md`](AGENTS.md): instructions for coding agents, including the PR policy.
 - [`.claude/skills/open-pr`](.claude/skills/open-pr/SKILL.md): how a PR is opened, and [`.github/pull_request_template.md`](.github/pull_request_template.md): what it contains.
 

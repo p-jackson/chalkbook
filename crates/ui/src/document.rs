@@ -3,14 +3,22 @@ use topcoat::{
     context::Cx,
     font::link,
     tailwind,
-    view::{Child, View, component, view},
+    view::{Child, Unescaped, View, component, view},
 };
 
 const APP_NAME: &str = "Chalkbook";
 
+const WAKE_ON_SHOW_SCRIPT: &str = r#"(() => {
+  const wake = () => fetch("/wake", { cache: "no-store" }).catch(() => {});
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "visible") wake();
+  });
+  window.addEventListener("pageshow", wake);
+})();"#;
+
 /// The document around a page: `<head>` with the viewport, title, font,
-/// stylesheet, Topcoat's runtime script (ADR 0004) and a link to the web app
-/// `manifest` if given, and a `<body>` holding `child`.
+/// stylesheet, Topcoat's runtime script (ADR 0004), the wake script and a link
+/// to the web app `manifest` if given, and a `<body>` holding `child`.
 #[component]
 pub async fn document(
     cx: &Cx,
@@ -30,6 +38,7 @@ pub async fn document(
                 link(font: crate::font::GEIST)
                 <link rel="stylesheet" href=(tailwind::stylesheet!())>
                 topcoat::runtime::script()
+                <script>(Unescaped::new_unchecked(WAKE_ON_SHOW_SCRIPT))</script>
             </head>
             <body class="min-h-dvh antialiased">
                 (child)

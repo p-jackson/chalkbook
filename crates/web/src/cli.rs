@@ -50,7 +50,7 @@ enum InviteCommand {
         #[arg(
             long,
             env = "DATABASE_PATH",
-            help = "The SQLite database file. Created and migrated if missing"
+            help = "The SQLite database file. Migrated if behind; never created"
         )]
         database_path: PathBuf,
     },
@@ -99,9 +99,16 @@ struct ServeArgs {
     #[arg(
         long,
         env = "DATABASE_PATH",
-        help = "The SQLite database file. Created if missing. There's deliberately no default, so a misconfigured deploy can't quietly start with an empty database somewhere off the volume"
+        help = "The SQLite database file. There's deliberately no default, so a misconfigured deploy can't quietly start with an empty database somewhere off the volume"
     )]
     database_path: PathBuf,
+    #[arg(
+        long,
+        env = "CHALKBOOK_INIT_DB",
+        value_parser = clap::builder::FalseyValueParser::new(),
+        help = "Create the database if it's missing. Without this a missing database stops the boot: in production it means the restore from the replica didn't happen. Only for the very first deploy, and locally. CHALKBOOK_INIT_DB=1 turns it on; 0, false or empty leave it off"
+    )]
+    init_db: bool,
     #[cfg(feature = "test-support")]
     #[arg(
         long,
@@ -147,7 +154,7 @@ pub async fn run() -> anyhow::Result<()> {
 }
 
 async fn create_invites(database_path: &Path, count: u16) -> anyhow::Result<()> {
-    let pool = open_database(database_path).await?;
+    let pool = open_database(database_path, db::IfMissing::Fail).await?;
     let now = Clock::System.now();
     let expires_at = clock::after(now, INVITE_LIFETIME);
     let mut codes = Vec::with_capacity(usize::from(count));
@@ -187,7 +194,7 @@ async fn load_fixture(name: &str, database_path: &Path, user: &str) -> anyhow::R
     };
     let named = fixtures::find(name)
         .with_context(|| format!("no fixture named `{name}`; there are: {}", available()))?;
-    let pool = open_database(database_path).await?;
+    let pool = open_database(database_path, db::IfMissing::Create).await?;
     let handle = (named.build)(fixtures::NOW, user).load(&pool).await?;
     pool.close().await;
     writeln!(
@@ -212,7 +219,12 @@ async fn serve(args: ServeArgs) -> anyhow::Result<()> {
         "no asset bundle next to the chalkbook binary: build it with `cargo xtask e2e`, \
          or run `topcoat asset bundle --bin chalkbook` after `cargo build`",
     )?;
-    let pool = open_database(&args.database_path).await?;
+    let if_missing = if args.init_db {
+        db::IfMissing::Create
+    } else {
+        db::IfMissing::Fail
+    };
+    let pool = open_database(&args.database_path, if_missing).await?;
 
     let listener = TcpListener::bind((args.host.as_str(), args.port))
         .await
@@ -225,12 +237,29 @@ async fn serve(args: ServeArgs) -> anyhow::Result<()> {
     Ok(())
 }
 
-/// Opens the database at `path`, creating it if missing, and applies pending
-/// migrations. Runs before the server listens.
-pub async fn open_database(path: &Path) -> anyhow::Result<db::Pool> {
-    let pool = db::connect(path)
-        .await
-        .with_context(|| format!("couldn't open the database at {}", path.display()))?;
+/// Opens the database at `path`, creating it only if `if_missing` says so, and
+/// applies pending migrations, first copying the database into `pre-migrate/`
+/// next to it when they'd change existing data. Runs before the server listens.
+pub async fn open_database(path: &Path, if_missing: db::IfMissing) -> anyhow::Result<db::Pool> {
+    let pool = db::connect(path, if_missing).await.with_context(|| {
+        let hint = match if_missing {
+            db::IfMissing::Create => "",
+            db::IfMissing::Fail => {
+                ". If this is a brand-new deployment, start `chalkbook serve` once with \
+                 CHALKBOOK_INIT_DB=1 (or --init-db) to create it; otherwise restore it \
+                 (docs/runbook.md)"
+            }
+        };
+        format!("couldn't open the database at {}{hint}", path.display())
+    })?;
+    if let Some(copy) =
+        crate::pre_migrate::copy_if_pending(&pool, path, Clock::System.now()).await?
+    {
+        tracing::info!(
+            "migrations are pending: copied the database to {}",
+            copy.display()
+        );
+    }
     db::migrate(&pool)
         .await
         .context("couldn't apply database migrations")?;

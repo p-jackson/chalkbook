@@ -58,6 +58,7 @@ export const test = base.extend<
           HOST: "127.0.0.1",
           PORT: "0",
           DATABASE_PATH: database,
+          CHALKBOOK_INIT_DB: "1",
           RUST_LOG: "info",
           NO_COLOR: "1",
         },

@@ -1,0 +1,12 @@
+snapshot:
+  interval: 24h
+  retention: 720h
+
+dbs:
+  - path: ${DATABASE_PATH}
+    replica:
+      type: s3
+      bucket: ${BUCKET_NAME}
+      path: chalkbook.db
+      endpoint: ${AWS_ENDPOINT_URL_S3}
+      region: ${AWS_REGION}

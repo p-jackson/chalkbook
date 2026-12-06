@@ -50,7 +50,7 @@ impl Language {
             "sql" => Some(Self::Sql),
             "toml" => Some(Self::Toml),
             "css" => Some(Self::Css),
-            "yml" | "yaml" if path.starts_with(".github") => Some(Self::Yaml),
+            "yml" | "yaml" => Some(Self::Yaml),
             _ => None,
         }
     }
@@ -71,7 +71,7 @@ impl Language {
 /// `root`, sorted by file and line.
 ///
 /// The covered files are Rust, TypeScript under `e2e/`, SQL, TOML, CSS, and
-/// YAML under `.github/`. Others are skipped. Every comment in a covered file is
+/// YAML. Others are skipped. Every comment in a covered file is
 /// banned except `///` and `/** */` on an item that a library crate under
 /// `crates/` exposes publicly: a `pub` item reachable from `src/lib.rs` through
 /// `pub` modules or `pub use`, and its `pub` fields, variants, trait items and
@@ -315,10 +315,16 @@ mod tests {
                 ("script.sh", "# b\n"),
                 ("src/app.ts", "// c\n"),
                 ("e2e/a.ts", "// d\n"),
-                ("ci.yml", "# e\n"),
+                ("deploy/litestream.yml", "# e\n"),
                 (".github/workflows/check.yml", "# f\n"),
+                ("config.yaml", "# g\n"),
             ]),
-            [".github/workflows/check.yml:1", "e2e/a.ts:1"]
+            [
+                ".github/workflows/check.yml:1",
+                "config.yaml:1",
+                "deploy/litestream.yml:1",
+                "e2e/a.ts:1",
+            ]
         );
     }
 }
