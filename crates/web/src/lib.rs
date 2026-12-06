@@ -8,6 +8,7 @@ use topcoat::{
     context::{Cx, context},
     font::RouterBuilderFontExt as _,
     router::Router,
+    runtime::RuntimeLayer,
 };
 
 // `test-support` turns on fixtures; nothing loads one yet.
@@ -25,7 +26,9 @@ pub fn router(pool: db::Pool, clock: Clock, assets: AssetBundle) -> Router {
         .with(pool)
         .with(clock)
         .assets(assets)
-        .font(ui::font::GEIST);
+        .font(ui::font::GEIST)
+        // Topcoat's runtime (ADR 0004), which the document shell loads.
+        .layer(RuntimeLayer::new());
     #[cfg(feature = "test-support")]
     let routes = routes
         .page(playground::index)

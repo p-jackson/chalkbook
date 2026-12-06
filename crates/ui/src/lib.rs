@@ -13,7 +13,10 @@
 // Nothing does yet.
 use domain as _;
 
+pub mod blocks;
+pub mod components;
 pub mod document;
 pub mod examples;
 pub mod font;
 pub mod layout;
+pub mod text;
