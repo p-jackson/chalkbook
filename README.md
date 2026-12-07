@@ -89,7 +89,7 @@ To click through it, by hand or with the Playwright MCP that `.mcp.json` configu
 cargo xtask dev --fixture invites
 ```
 
-This builds with `test-support`, loads the named fixture into a fresh database in `target/dev/` under the user `dev`, and serves it on a free port with a frozen clock. Once it's listening it prints the URL, the user's email and password, and the fixture's handle as JSON on stdout. `chalkbook fixtures list` shows the fixtures; without `--fixture` the database starts empty.
+This builds with `test-support`, loads the named fixture into a fresh database in `target/dev/` under the user `dev`, and serves it on a free port with a frozen clock. Once it's listening it prints the URL, the user's email and password, and the fixture's handle as JSON on stdout. The JSON also has an unused `invite` code and its `signup` link, which the log on stderr shows too. `chalkbook fixtures list` shows the fixtures; without `--fixture` the database starts with only that invite.
 
 ## Layout
 

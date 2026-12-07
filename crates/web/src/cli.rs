@@ -76,6 +76,16 @@ enum FixturesCommand {
         )]
         user: String,
     },
+    #[command(
+        about = "Create an unused invite without a user, and print its code and sign-up path as JSON. It's dated from the fixtures' fixed \"now\", so it's for servers with that `--frozen-clock`"
+    )]
+    Invite {
+        #[arg(
+            long,
+            help = "The SQLite database file to create it in. A running server can be using it"
+        )]
+        db: PathBuf,
+    },
     #[command(about = "List the named fixtures")]
     List,
 }
@@ -149,6 +159,8 @@ pub async fn run() -> anyhow::Result<()> {
             load_fixture(&name, &db, &user).await
         }
         #[cfg(feature = "test-support")]
+        Command::Fixtures(FixturesCommand::Invite { db }) => create_fixture_invite(&db).await,
+        #[cfg(feature = "test-support")]
         Command::Fixtures(FixturesCommand::List) => list_fixtures(),
     }
 }
@@ -201,6 +213,19 @@ async fn load_fixture(name: &str, database_path: &Path, user: &str) -> anyhow::R
         std::io::stdout().lock(),
         "{}",
         serde_json::to_string(&handle)?
+    )?;
+    Ok(())
+}
+
+#[cfg(feature = "test-support")]
+async fn create_fixture_invite(database_path: &Path) -> anyhow::Result<()> {
+    let pool = open_database(database_path, db::IfMissing::Create).await?;
+    let code = fixtures::unused_invite(&pool, fixtures::NOW).await?;
+    pool.close().await;
+    writeln!(
+        std::io::stdout().lock(),
+        "{}",
+        serde_json::json!({ "invite": code.as_str(), "signup": signup_link(&code) })
     )?;
     Ok(())
 }

@@ -83,6 +83,41 @@ async fn the_expired_invite_was_valid_until_yesterday() {
 }
 
 #[tokio::test]
+async fn an_unused_invite_is_usable_now_and_different_each_time() {
+    let (_dir, pool) = database().await;
+
+    let first = fixtures::unused_invite(&pool, NOW).await.unwrap();
+    let second = fixtures::unused_invite(&pool, NOW).await.unwrap();
+
+    assert_ne!(first.as_str(), second.as_str());
+    for code in [first, second] {
+        assert!(
+            db::invites::is_usable(&pool, &code.hash(), NOW)
+                .await
+                .unwrap()
+        );
+    }
+}
+
+#[tokio::test]
+async fn an_unused_invite_can_share_a_database_with_every_named_fixture() {
+    for named in ALL {
+        let (_dir, pool) = database().await;
+        (named.build)(NOW, "dev").load(&pool).await.unwrap();
+
+        let code = fixtures::unused_invite(&pool, NOW).await.unwrap();
+
+        assert!(
+            db::invites::is_usable(&pool, &code.hash(), NOW)
+                .await
+                .unwrap(),
+            "{}",
+            named.name
+        );
+    }
+}
+
+#[tokio::test]
 async fn the_handle_prints_as_json() {
     let (_dir, pool) = database().await;
 

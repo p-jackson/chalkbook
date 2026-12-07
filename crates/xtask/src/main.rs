@@ -67,8 +67,9 @@ enum Task {
     #[command(
         about = "Serve chalkbook (with `test-support`) on a free port over a fresh database in \
                  `target/dev/`, with the clock frozen like the e2e tests'. For clicking through \
-                 by hand or with the Playwright MCP. Prints the URL as JSON on stdout once it's \
-                 listening; the server's log goes to stderr"
+                 by hand or with the Playwright MCP. Prints the URL, an unused invite code and \
+                 its sign-up link as JSON on stdout once it's listening; the server's log and \
+                 the sign-up link go to stderr"
     )]
     Dev {
         #[arg(
@@ -432,21 +433,22 @@ fn dev(workspace: &Workspace, fixture: Option<&str>, user: &str) -> anyhow::Resu
     let database = dir.join(format!("{}.db", random_name()));
 
     let handle = match fixture {
-        Some(name) => {
-            let output = Command::new(&chalkbook)
-                .args(["fixtures", "load", name, "--user", user, "--db"])
-                .arg(&database)
-                .stderr(Stdio::inherit())
-                .output()
-                .context("couldn't run `chalkbook fixtures load`")?;
-            ensure!(
-                output.status.success(),
-                "`chalkbook fixtures load {name}` failed"
-            );
-            Some(serde_json::from_slice::<serde_json::Value>(&output.stdout)?)
-        }
+        Some(name) => Some(fixtures_json(
+            &chalkbook,
+            &["load", name, "--user", user],
+            &database,
+        )?),
         None => None,
     };
+    let invite = fixtures_json(&chalkbook, &["invite"], &database)?;
+    let invite_field = |field: &str| {
+        invite
+            .get(field)
+            .and_then(serde_json::Value::as_str)
+            .with_context(|| format!("no `{field}` from `chalkbook fixtures invite`"))
+    };
+    let code = invite_field("invite")?;
+    let signup_path = invite_field("signup")?;
 
     eprintln!(
         "==> serving {} with the clock frozen at {FROZEN_NOW}. Ctrl-C stops it.",
@@ -478,8 +480,12 @@ fn dev(workspace: &Workspace, fixture: Option<&str>, user: &str) -> anyhow::Resu
         if !announced && let Some(url) = listening_url(&line) {
             announced = true;
             let user = |field: &str| handle.as_ref()?.pointer(&format!("/user/{field}")).cloned();
+            let signup = format!("{url}{signup_path}");
+            eprintln!("==> sign up at {signup}");
             let summary = serde_json::json!({
                 "url": url,
+                "invite": code,
+                "signup": signup,
                 "database": database,
                 "email": user("email"),
                 "password": user("password"),
@@ -493,6 +499,24 @@ fn dev(workspace: &Workspace, fixture: Option<&str>, user: &str) -> anyhow::Resu
     let status = server.wait()?;
     ensure!(status.success(), "`chalkbook serve` exited with {status}");
     Ok(())
+}
+
+fn fixtures_json(
+    chalkbook: &Path,
+    args: &[&str],
+    database: &Path,
+) -> anyhow::Result<serde_json::Value> {
+    let name = format!("`chalkbook fixtures {}`", args.join(" "));
+    let output = Command::new(chalkbook)
+        .arg("fixtures")
+        .args(args)
+        .arg("--db")
+        .arg(database)
+        .stderr(Stdio::inherit())
+        .output()
+        .with_context(|| format!("couldn't run {name}"))?;
+    ensure!(output.status.success(), "{name} failed");
+    serde_json::from_slice(&output.stdout).with_context(|| format!("{name} didn't print JSON"))
 }
 
 fn listening_url(line: &str) -> Option<&str> {
