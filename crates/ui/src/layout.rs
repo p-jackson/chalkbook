@@ -1,3 +1,5 @@
+/// Children in two columns of equal width.
+pub mod columns;
 /// Children side by side.
 pub mod row;
 /// The frame of a whole page.
@@ -66,5 +68,6 @@ pub(crate) fn examples() -> impl Iterator<Item = &'static Example> {
         .iter()
         .chain(stack::EXAMPLES)
         .chain(row::EXAMPLES)
+        .chain(columns::EXAMPLES)
         .chain(section::EXAMPLES)
 }

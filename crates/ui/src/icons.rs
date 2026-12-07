@@ -51,3 +51,15 @@ pub const CHEVRON_RIGHT: IconData = outline!(r#"<path d="m9 18 6-6-6-6"/>"#);
 
 /// Lucide `plus`: a list row that adds something.
 pub const PLUS: IconData = outline!(r#"<path d="M5 12h14"/><path d="M12 5v14"/>"#);
+
+/// Lucide `minus`: taking one away.
+pub const MINUS: IconData = outline!(r#"<path d="M5 12h14"/>"#);
+
+/// Lucide `chevron-up`: moving a list row up.
+pub const CHEVRON_UP: IconData = outline!(r#"<path d="m18 15-6-6-6 6"/>"#);
+
+/// Lucide `chevron-down`: moving a list row down.
+pub const CHEVRON_DOWN: IconData = outline!(r#"<path d="m6 9 6 6 6-6"/>"#);
+
+/// Lucide `check`: the current choice.
+pub const CHECK: IconData = outline!(r#"<path d="M20 6 9 17l-5-5"/>"#);
