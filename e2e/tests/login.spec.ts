@@ -1,6 +1,25 @@
+import type { Page } from "@playwright/test";
+
 import { expect, fontsLoaded, logIn, test } from "../fixtures.ts";
 
 const INCORRECT = "Email or password is incorrect";
+
+async function submitLogin(page: Page, email: string, password: string): Promise<void> {
+  await page.getByLabel("Email").fill(email);
+  await page.getByLabel("Password", { exact: true }).fill(password);
+  const answered = page.waitForResponse((response) => response.request().method() === "POST");
+  await page.getByRole("button", { name: "Log in" }).click();
+  await answered;
+}
+
+async function failToLogInTenTimes(page: Page, email: string): Promise<void> {
+  await page.goto("/login");
+  for (let attempt = 1; attempt <= 10; attempt++) {
+    await submitLogin(page, email, "not-the-password");
+    await expect(page.getByRole("alert")).toHaveText(INCORRECT);
+    await expect(page.getByLabel("Password", { exact: true })).toHaveValue("");
+  }
+}
 
 test("a logged-out visit is sent to log in and returned after", async ({ page, fixture }) => {
   const handle = await fixture("user");
@@ -48,6 +67,26 @@ test("an unknown email gets the same message", async ({ page }) => {
   await expect(page.getByRole("alert")).toHaveText(INCORRECT);
 });
 
+test("the 11th failed login is locked out until 15 minutes have passed", async ({
+  page,
+  fixture,
+  moveClock,
+}) => {
+  const { user } = await fixture("user");
+  await failToLogInTenTimes(page, user.email);
+
+  await submitLogin(page, user.email, "not-the-password");
+  await expect(page.getByRole("alert")).toHaveText("Too many attempts, try again in 15 minutes");
+
+  await moveClock(14);
+  await submitLogin(page, user.email, user.password);
+  await expect(page.getByRole("alert")).toHaveText("Too many attempts, try again in 1 minute");
+
+  await moveClock(15);
+  await submitLogin(page, user.email, user.password);
+  await expect(page).toHaveURL("/");
+});
+
 test("the login page says how to reset a password", async ({ page }) => {
   await page.goto("/login");
 
@@ -84,6 +123,15 @@ test("the login page's layout", { tag: "@visual" }, async ({ page }) => {
   await fontsLoaded(page);
 
   await expect(page).toHaveScreenshot("login.png");
+});
+
+test("the login page when locked out", { tag: "@visual" }, async ({ page }) => {
+  await failToLogInTenTimes(page, "locked-out@example.test");
+  await submitLogin(page, "locked-out@example.test", "not-the-password");
+  await expect(page.getByRole("alert")).toContainText("Too many attempts");
+  await fontsLoaded(page);
+
+  await expect(page).toHaveScreenshot("login-locked-out.png");
 });
 
 test("the login page with an error", { tag: "@visual" }, async ({ page }) => {

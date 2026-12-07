@@ -1,3 +1,4 @@
+mod login_limiter;
 mod password;
 #[cfg(feature = "test-support")]
 pub(crate) mod token_store;
@@ -6,6 +7,7 @@ use domain::{
     account::{Email, PASSWORD_MAX_CHARS},
     clock::Clock,
     login::{self, TokenHash},
+    login_attempts::TooManyAttempts,
     model::{Instant, UserId},
 };
 use serde::Serialize;
@@ -20,6 +22,7 @@ use topcoat::{
     session,
 };
 
+pub(crate) use login_limiter::LoginLimiter;
 pub(crate) use password::hash as hash_password;
 
 use crate::pool;
@@ -115,18 +118,43 @@ pub(crate) fn local_path(next: &str) -> Option<&str> {
     local.then_some(next)
 }
 
-pub(crate) async fn check_credentials(
+pub(crate) enum LoginOutcome {
+    LoggedIn,
+    Incorrect,
+    Refused(TooManyAttempts),
+}
+
+pub(crate) async fn attempt_login(
     cx: &Cx,
     email: &str,
+    password: &str,
+) -> topcoat::Result<LoginOutcome> {
+    let limiter = context::<LoginLimiter>(cx);
+    let email = Email::parse(email).ok();
+    let attempt = match limiter.begin(cx, email.clone()) {
+        Ok(attempt) => attempt,
+        Err(refused) => return Ok(LoginOutcome::Refused(refused)),
+    };
+    let Some(user) = check_credentials(cx, email.as_ref(), password).await? else {
+        return Ok(LoginOutcome::Incorrect);
+    };
+    limiter.succeeded(attempt);
+    log_in(cx, user).await?;
+    Ok(LoginOutcome::LoggedIn)
+}
+
+async fn check_credentials(
+    cx: &Cx,
+    email: Option<&Email>,
     password: &str,
 ) -> topcoat::Result<Option<UserId>> {
     let longer_than_any_accounts_password = password.chars().count() > PASSWORD_MAX_CHARS;
     if longer_than_any_accounts_password {
         return Ok(None);
     }
-    let credentials = match Email::parse(email) {
-        Ok(email) => db::users::credentials(pool(cx), &email).await?,
-        Err(_) => None,
+    let credentials = match email {
+        Some(email) => db::users::credentials(pool(cx), email).await?,
+        None => None,
     };
     let password = password.to_owned();
     if let Some(credentials) = credentials {

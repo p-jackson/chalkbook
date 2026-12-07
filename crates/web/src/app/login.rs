@@ -1,3 +1,4 @@
+use domain::login_attempts::TooManyAttempts;
 use serde::Deserialize;
 use topcoat::{
     Result,
@@ -15,9 +16,12 @@ use ui::{
     text::{note, text_link},
 };
 
-use crate::{app::signup, auth};
+use crate::{
+    app::signup,
+    auth::{self, LoginOutcome},
+};
 
-const ANY_LOGIN_FAILURE: &str = "Email or password is incorrect";
+const INCORRECT: &str = "Email or password is incorrect";
 
 #[query_params]
 struct LoginQuery {
@@ -39,7 +43,7 @@ pub(crate) async fn login_page(cx: &Cx) -> Result<impl View> {
         .and_then(auth::local_path)
         .map(str::to_owned);
     Ok(view! {
-        login_screen(email: String::new(), next: next, failed: false)
+        login_screen(email: String::new(), next: next, error: None)
     })
 }
 
@@ -50,15 +54,27 @@ async fn log_in(cx: &Cx, Form(form): Form<LoginForm>) -> Result<impl View> {
         .as_deref()
         .and_then(auth::local_path)
         .map(str::to_owned);
-    if let Some(user) = auth::check_credentials(cx, &form.email, &form.password).await? {
-        auth::log_in(cx, user).await?;
-        let target = next.unwrap_or_else(|| href!(crate::app::_logged_in::home).resolve(cx));
-        return Err(see_other(target).into());
-    }
+    let (status, error) = match auth::attempt_login(cx, &form.email, &form.password).await? {
+        LoginOutcome::LoggedIn => {
+            let target = next.unwrap_or_else(|| href!(crate::app::_logged_in::home).resolve(cx));
+            return Err(see_other(target).into());
+        }
+        LoginOutcome::Incorrect => (StatusCode::UNPROCESSABLE_ENTITY, INCORRECT.to_owned()),
+        LoginOutcome::Refused(refused) => {
+            (StatusCode::TOO_MANY_REQUESTS, too_many_attempts(refused))
+        }
+    };
     Ok(view! {
-        (StatusCode::UNPROCESSABLE_ENTITY)
-        login_screen(email: form.email.trim().to_owned(), next: next, failed: true)
+        (status)
+        login_screen(email: form.email.trim().to_owned(), next: next, error: Some(error))
     })
+}
+
+fn too_many_attempts(refused: TooManyAttempts) -> String {
+    match refused.retry_in_minutes {
+        1 => "Too many attempts, try again in 1 minute".to_owned(),
+        minutes => format!("Too many attempts, try again in {minutes} minutes"),
+    }
 }
 
 #[component]
@@ -66,7 +82,7 @@ async fn login_screen(
     cx: &Cx,
     email: String,
     next: Option<String>,
-    failed: bool,
+    error: Option<String>,
 ) -> Result<impl View> {
     Ok(view! {
         screen(
@@ -74,8 +90,8 @@ async fn login_screen(
             <form method="post" action=(href!(log_in)) novalidate=(true)>
                 stack(
                     gap: Gap::Lg,
-                    if failed {
-                        alert(variant: AlertVariant::Destructive, attrs: attributes! { role="alert" }, (ANY_LOGIN_FAILURE))
+                    if let Some(error) = error {
+                        alert(variant: AlertVariant::Destructive, attrs: attributes! { role="alert" }, (error))
                     }
                     text_field(
                         label: "Email",

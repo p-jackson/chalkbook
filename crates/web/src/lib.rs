@@ -24,6 +24,7 @@ pub fn router(pool: db::Pool, clock: Clock, assets: AssetBundle) -> Router {
     let routes = app::routes()
         .with(pool)
         .with(clock)
+        .with(auth::LoginLimiter::default())
         .with(SessionLifetime(LOGIN_LIFETIME))
         .assets(assets)
         .font(ui::font::GEIST)
