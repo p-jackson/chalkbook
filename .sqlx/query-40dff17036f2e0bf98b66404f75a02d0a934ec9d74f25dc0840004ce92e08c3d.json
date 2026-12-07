@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE exercises SET name = ?, load_step_g = ? WHERE user_id = ? AND id = ?",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 4
+    },
+    "nullable": []
+  },
+  "hash": "40dff17036f2e0bf98b66404f75a02d0a934ec9d74f25dc0840004ce92e08c3d"
+}

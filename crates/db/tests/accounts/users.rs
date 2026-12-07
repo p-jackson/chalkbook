@@ -1,6 +1,6 @@
 use crate::support::{NOW, TestDb, WELL_FORMED_PASSWORD_HASH};
 use db::users::{self, Credentials, NewUser};
-use domain::{account::Email, login::TokenHash, model::UserId};
+use domain::{account::Email, exercise::ExerciseName, login::TokenHash, model::UserId};
 
 const NEW_PASSWORD_HASH: &str = "$argon2id$v=19$m=8,t=1,p=1$bmV3c2FsdA$bmV3aGFzaG5ld2hhc2g";
 
@@ -224,6 +224,10 @@ async fn deleting_a_user_removes_every_row_they_own_and_nobody_elses() {
 async fn own_a_row_in_every_table(db: &TestDb, user: UserId, seed: u8) {
     let mut tx = db::write_tx(&db.pool).await.unwrap();
     db::logins::create(&mut tx, user, &TokenHash::new([seed; 32]), NOW)
+        .await
+        .unwrap();
+    let squat = ExerciseName::parse("Squat").unwrap();
+    db::exercises::create(&mut tx, user, &squat, None)
         .await
         .unwrap();
     tx.commit().await.unwrap();

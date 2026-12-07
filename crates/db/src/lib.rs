@@ -12,6 +12,9 @@ use sqlx::{
     sqlite::{SqliteConnectOptions, SqliteJournalMode, SqlitePoolOptions, SqliteSynchronous},
 };
 
+/// Exercises: each user's own list, names unique per user ignoring (ASCII) case
+/// and including archived ones.
+pub mod exercises;
 /// The liveness check behind `/healthz`.
 pub mod health;
 /// Invites: single-use codes the admin mints, needed to sign up. They belong to
