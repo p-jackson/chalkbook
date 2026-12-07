@@ -52,7 +52,17 @@ The admin CLI runs on the Machine against the live database. It's in WAL mode, s
 fly ssh console -C "chalkbook invite create --count 1"
 ```
 
-The command prints each code with its `/signup?invite=CODE` path; put `https://chalkbook.fly.dev` in front. `sqlite3` is in the image too, for looking around: `fly ssh console -C "sqlite3 -readonly /data/chalkbook.db '.tables'"`.
+The command prints each code with its `/signup?invite=CODE` path; put `https://chalkbook.fly.dev` in front.
+
+To delete a user:
+
+```sh
+fly ssh console -C "chalkbook user delete someone@example.com"
+```
+
+`delete` removes the user and everything they own, and doesn't ask first. **Undo bad data** is the only way back.
+
+`sqlite3` is in the image too, for looking around: `fly ssh console -C "sqlite3 -readonly /data/chalkbook.db '.tables'"`.
 
 ## First deploy
 

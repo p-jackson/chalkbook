@@ -83,6 +83,12 @@ DATABASE_PATH=chalkbook.db target/debug/chalkbook invite create --count 3
 
 It prints each code with its `/signup?invite=CODE` link. There's no password reset: the login page tells people to contact the admin.
 
+To delete a user and everything they own, without being asked first:
+
+```sh
+DATABASE_PATH=chalkbook.db target/debug/chalkbook user delete someone@example.com
+```
+
 To click through it, by hand or with the Playwright MCP that `.mcp.json` configures (WebKit at iPhone 15):
 
 ```sh

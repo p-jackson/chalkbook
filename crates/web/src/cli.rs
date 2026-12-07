@@ -1,5 +1,5 @@
 use std::{
-    io::Write as _,
+    io::{self, Write as _},
     net::SocketAddr,
     path::{Path, PathBuf},
 };
@@ -7,8 +7,10 @@ use std::{
 use anyhow::Context as _;
 use clap::{Args, Parser, Subcommand};
 use domain::{
+    account::Email,
     clock::{self, Clock},
     invite::{INVITE_LIFETIME, InviteCode},
+    model::UserId,
 };
 use tokio::net::TcpListener;
 use topcoat::asset::AssetBundle;
@@ -26,6 +28,8 @@ enum Command {
     Serve(ServeArgs),
     #[command(subcommand, about = "Invite codes, the only way to sign up")]
     Invite(InviteCommand),
+    #[command(subcommand, about = "Manage users")]
+    User(UserCommand),
     #[cfg(feature = "test-support")]
     #[command(
         subcommand,
@@ -47,13 +51,36 @@ enum InviteCommand {
             help = "How many to create"
         )]
         count: u16,
-        #[arg(
-            long,
-            env = "DATABASE_PATH",
-            help = "The SQLite database file. Migrated if behind; never created"
-        )]
-        database_path: PathBuf,
+        #[command(flatten)]
+        database: ExistingDatabase,
     },
+}
+
+#[derive(Subcommand)]
+enum UserCommand {
+    #[command(about = "Delete a user and everything they own. Doesn't ask first")]
+    Delete {
+        #[arg(help = "The email they signed up with")]
+        email: String,
+        #[command(flatten)]
+        database: ExistingDatabase,
+    },
+}
+
+#[derive(Args)]
+struct ExistingDatabase {
+    #[arg(
+        long,
+        env = "DATABASE_PATH",
+        help = "The SQLite database file. Migrated if behind; never created"
+    )]
+    database_path: PathBuf,
+}
+
+impl ExistingDatabase {
+    async fn open(&self) -> anyhow::Result<db::Pool> {
+        open_database(&self.database_path, db::IfMissing::Fail).await
+    }
 }
 
 #[cfg(feature = "test-support")]
@@ -152,10 +179,12 @@ impl ServeArgs {
 pub async fn run() -> anyhow::Result<()> {
     match Cli::parse().command {
         Command::Serve(args) => serve(args).await,
-        Command::Invite(InviteCommand::Create {
-            count,
-            database_path,
-        }) => create_invites(&database_path, count).await,
+        Command::Invite(InviteCommand::Create { count, database }) => {
+            create_invites(&database, count).await
+        }
+        Command::User(UserCommand::Delete { email, database }) => {
+            delete_user(&database, &email).await
+        }
         #[cfg(feature = "test-support")]
         Command::Fixtures(FixturesCommand::Load { name, db, user }) => {
             load_fixture(&name, &db, &user).await
@@ -167,8 +196,31 @@ pub async fn run() -> anyhow::Result<()> {
     }
 }
 
-async fn create_invites(database_path: &Path, count: u16) -> anyhow::Result<()> {
-    let pool = open_database(database_path, db::IfMissing::Fail).await?;
+async fn delete_user(database: &ExistingDatabase, email: &str) -> anyhow::Result<()> {
+    let pool = database.open().await?;
+    let (user, email) = find_user(&pool, email).await?;
+    let mut tx = db::write_tx(&pool).await?;
+    db::users::delete(&mut tx, user).await?;
+    tx.commit().await?;
+    pool.close().await;
+    writeln!(
+        io::stdout().lock(),
+        "Deleted {email} and everything they owned"
+    )?;
+    Ok(())
+}
+
+async fn find_user(pool: &db::Pool, email: &str) -> anyhow::Result<(UserId, Email)> {
+    let email =
+        Email::parse(email).map_err(|_| anyhow::anyhow!("`{email}` isn't an email address"))?;
+    let found = db::users::credentials(pool, &email)
+        .await?
+        .with_context(|| format!("there's no user with the email {email}"))?;
+    Ok((found.user, email))
+}
+
+async fn create_invites(database: &ExistingDatabase, count: u16) -> anyhow::Result<()> {
+    let pool = database.open().await?;
     let now = Clock::System.now();
     let expires_at = clock::after(now, INVITE_LIFETIME);
     let mut codes = Vec::with_capacity(usize::from(count));
@@ -184,7 +236,7 @@ async fn create_invites(database_path: &Path, count: u16) -> anyhow::Result<()> 
     tx.commit().await?;
     pool.close().await;
 
-    let mut out = std::io::stdout().lock();
+    let mut out = io::stdout().lock();
     for code in codes {
         writeln!(out, "{code}  {}", signup_link(&code))?;
     }
@@ -211,11 +263,7 @@ async fn load_fixture(name: &str, database_path: &Path, user: &str) -> anyhow::R
     let pool = open_database(database_path, db::IfMissing::Create).await?;
     let handle = (named.build)(fixtures::NOW, user).load(&pool).await?;
     pool.close().await;
-    writeln!(
-        std::io::stdout().lock(),
-        "{}",
-        serde_json::to_string(&handle)?
-    )?;
+    writeln!(io::stdout().lock(), "{}", serde_json::to_string(&handle)?)?;
     Ok(())
 }
 
@@ -225,7 +273,7 @@ async fn create_fixture_invite(database_path: &Path) -> anyhow::Result<()> {
     let code = fixtures::unused_invite(&pool, fixtures::NOW).await?;
     pool.close().await;
     writeln!(
-        std::io::stdout().lock(),
+        io::stdout().lock(),
         "{}",
         serde_json::json!({ "invite": code.as_str(), "signup": signup_link(&code) })
     )?;
@@ -234,7 +282,7 @@ async fn create_fixture_invite(database_path: &Path) -> anyhow::Result<()> {
 
 #[cfg(feature = "test-support")]
 fn list_fixtures() -> anyhow::Result<()> {
-    let mut out = std::io::stdout().lock();
+    let mut out = io::stdout().lock();
     for named in fixtures::ALL {
         writeln!(out, "{:<10} {}", named.name, named.description)?;
     }

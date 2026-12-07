@@ -3,6 +3,7 @@
     reason = "test helpers outside #[test] fns fail the test by panicking"
 )]
 
+mod admin;
 mod login;
 mod login_limit;
 mod logout;
