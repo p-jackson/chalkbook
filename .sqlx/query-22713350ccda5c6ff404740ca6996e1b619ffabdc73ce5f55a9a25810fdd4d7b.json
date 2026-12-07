@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE planned_sets SET set_type = ?, target_reps_min = ?, target_reps_max = ?,\n            target_rpe_x10 = ?, target_backoff_pct = ?, target_mini_reps = ?,\n            target_mini_count = ?\n        WHERE user_id = ? AND id = ?",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 9
+    },
+    "nullable": []
+  },
+  "hash": "22713350ccda5c6ff404740ca6996e1b619ffabdc73ce5f55a9a25810fdd4d7b"
+}

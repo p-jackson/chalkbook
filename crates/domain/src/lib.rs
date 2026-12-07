@@ -25,3 +25,10 @@ pub mod login_attempts;
 /// never methods on these types, so `ui`, which may import only this module,
 /// can't call them.
 pub mod model;
+/// The rules every name a user gives something follows.
+pub mod name;
+/// Planned Sets: what each Set Type's targets are, how they change, and how they
+/// read in a summary.
+pub mod planned_set;
+/// Workouts: the plans a user follows, made of ordered Planned Exercises.
+pub mod workout;

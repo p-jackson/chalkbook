@@ -1,7 +1,7 @@
-use crate::model::{ExerciseId, Kg};
-
-/// The most characters an Exercise's name may have.
-pub const NAME_MAX_CHARS: usize = 100;
+use crate::{
+    model::{ExerciseId, Kg},
+    name::{self, NameError},
+};
 
 /// One of a user's Exercises.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -18,31 +18,25 @@ pub struct Exercise {
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct ExerciseName(String);
 
-/// Why an Exercise's name was refused.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum ExerciseNameError {
-    /// Nothing but whitespace.
-    Blank,
-    /// More than [`NAME_MAX_CHARS`] characters.
-    TooLong,
-}
-
 impl ExerciseName {
     /// Normalizes `input` and checks its length.
-    pub fn parse(input: &str) -> Result<Self, ExerciseNameError> {
-        let name = input.split_whitespace().collect::<Vec<_>>().join(" ");
-        if name.is_empty() {
-            Err(ExerciseNameError::Blank)
-        } else if name.chars().count() > NAME_MAX_CHARS {
-            Err(ExerciseNameError::TooLong)
-        } else {
-            Ok(Self(name))
-        }
+    pub fn parse(input: &str) -> Result<Self, NameError> {
+        name::normalize(input).map(Self)
     }
 
     pub fn as_str(&self) -> &str {
         &self.0
     }
+}
+
+/// The Exercises whose names contain `query`, ignoring case and surrounding or
+/// repeated whitespace, in the order given. A blank query finds them all.
+pub fn search(exercises: Vec<Exercise>, query: &str) -> Vec<Exercise> {
+    let query = name::collapse_whitespace(query).to_lowercase();
+    exercises
+        .into_iter()
+        .filter(|exercise| exercise.name.to_lowercase().contains(&query))
+        .collect()
 }
 
 const BARBELL: Option<Kg> = Kg::from_grams(1_250);
@@ -100,35 +94,34 @@ mod tests {
 
     use super::*;
 
+    fn found(query: &str) -> Vec<String> {
+        let exercises = ["Bench Press", "Paused Squat", "Développé", "squat"]
+            .into_iter()
+            .zip(1..)
+            .map(|(name, id)| Exercise {
+                id: ExerciseId::new(id),
+                name: name.to_owned(),
+                load_step: None,
+                archived: false,
+            })
+            .collect();
+        search(exercises, query)
+            .into_iter()
+            .map(|exercise| exercise.name)
+            .collect()
+    }
+
     #[test]
-    fn names_are_trimmed_and_their_whitespace_collapsed() {
-        for (input, stored) in [
-            ("Squat", "Squat"),
-            ("  Paused   Squat\n", "Paused Squat"),
-            ("Paused\t\u{a0}Squat", "Paused Squat"),
-            ("développé couché", "développé couché"),
+    fn searching_matches_any_part_of_a_name_ignoring_case() {
+        for (query, names) in [
+            ("SQUAT", &["Paused Squat", "squat"][..]),
+            ("  paused   sq ", &["Paused Squat"]),
+            ("DÉV", &["Développé"]),
+            ("deadlift", &[]),
         ] {
-            let name = ExerciseName::parse(input);
-            assert_eq!(name, Ok(ExerciseName(stored.to_owned())), "{input:?}");
+            assert_eq!(found(query), names, "{query:?}");
         }
-    }
-
-    #[test]
-    fn blank_names_are_refused() {
-        for input in ["", "   ", "\n\t"] {
-            let name = ExerciseName::parse(input);
-            assert_eq!(name, Err(ExerciseNameError::Blank), "{input:?}");
-        }
-    }
-
-    #[test]
-    fn names_are_at_most_100_characters_once_collapsed() {
-        let longest = "é".repeat(NAME_MAX_CHARS);
-        assert!(ExerciseName::parse(&format!("  {longest}  ")).is_ok());
-        assert_eq!(
-            ExerciseName::parse(&format!("{longest}x")),
-            Err(ExerciseNameError::TooLong)
-        );
+        assert_eq!(found(" ").len(), 4);
     }
 
     #[test]

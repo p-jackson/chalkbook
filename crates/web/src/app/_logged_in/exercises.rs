@@ -1,7 +1,8 @@
 use domain::{
-    exercise::{Exercise, ExerciseName, ExerciseNameError, NAME_MAX_CHARS},
+    exercise::{Exercise, ExerciseName},
     kg,
     model::Kg,
+    name::{NAME_MAX_CHARS, NameError},
 };
 use serde::Deserialize;
 use topcoat::{
@@ -61,8 +62,8 @@ impl SettingsForm {
 
     fn check(&self) -> Result<(ExerciseName, Option<Kg>), Errors> {
         let name = ExerciseName::parse(&self.name).map_err(|error| match error {
-            ExerciseNameError::Blank => NAME_BLANK.to_owned(),
-            ExerciseNameError::TooLong => {
+            NameError::Blank => NAME_BLANK.to_owned(),
+            NameError::TooLong => {
                 format!("Name must be at most {NAME_MAX_CHARS} characters")
             }
         });

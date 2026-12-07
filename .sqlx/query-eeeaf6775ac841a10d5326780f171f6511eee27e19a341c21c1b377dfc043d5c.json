@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO planned_exercises (user_id, workout_id, exercise_id, position)\n        SELECT workouts.user_id, workouts.id, exercises.id, (\n            SELECT coalesce(max(position), 0) + 1 FROM planned_exercises\n            WHERE workout_id = workouts.id\n        )\n        FROM workouts JOIN exercises ON exercises.user_id = workouts.user_id\n        WHERE workouts.user_id = ? AND workouts.id = ? AND exercises.id = ?\n            AND exercises.archived_at IS NULL\n        RETURNING id AS \"id!: i64\"",
+  "describe": {
+    "columns": [
+      {
+        "name": "id!: i64",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "planned_exercises",
+            "name": "id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "eeeaf6775ac841a10d5326780f171f6511eee27e19a341c21c1b377dfc043d5c"
+}

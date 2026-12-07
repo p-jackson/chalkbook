@@ -1,0 +1,50 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT planned_exercises.id AS \"id!\", exercises.id AS \"exercise_id!\", exercises.name\n        FROM planned_exercises\n        JOIN exercises\n            ON exercises.id = planned_exercises.exercise_id\n            AND exercises.user_id = planned_exercises.user_id\n        WHERE planned_exercises.user_id = ? AND planned_exercises.workout_id = ?\n        ORDER BY planned_exercises.position",
+  "describe": {
+    "columns": [
+      {
+        "name": "id!",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "planned_exercises",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "name": "exercise_id!",
+        "ordinal": 1,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "exercises",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "name": "name",
+        "ordinal": 2,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "exercises",
+            "name": "name"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": [
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "09c1ec054eab342ed6c7570f04df643757fc0bd321b03a59807bee98bd761bb7"
+}

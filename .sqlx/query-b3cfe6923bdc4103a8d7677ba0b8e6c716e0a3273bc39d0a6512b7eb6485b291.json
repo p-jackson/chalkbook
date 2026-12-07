@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE planned_exercises SET position = ? WHERE user_id = ? AND id = ?",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": []
+  },
+  "hash": "b3cfe6923bdc4103a8d7677ba0b8e6c716e0a3273bc39d0a6512b7eb6485b291"
+}
