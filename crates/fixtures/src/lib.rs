@@ -89,15 +89,13 @@ impl Fixture {
         };
         let mut invites = BTreeMap::new();
         for (label, state) in self.invites {
-            let code = random_code()?;
             let day = std::time::Duration::from_hours(24);
             let created_at = match state {
                 InviteState::Unused => self.now,
                 InviteState::Used => clock::before(self.now, day),
                 InviteState::Expired => clock::before(self.now, INVITE_LIFETIME + day),
             };
-            let expires_at = clock::after(created_at, INVITE_LIFETIME);
-            let id = db::invites::create(&mut tx, &code.hash(), created_at, expires_at).await?;
+            let (id, code) = create_invite(&mut tx, created_at).await?;
             if state == InviteState::Used {
                 db::invites::use_up(&mut tx, id, user, self.now).await?;
             }
@@ -115,6 +113,16 @@ impl Fixture {
             invites,
         })
     }
+}
+
+/// Creates an invite nobody has used, dated from `now`, and returns its code.
+/// Unlike a [`Fixture`] it makes no user, so it can't clash with one. Printed as
+/// JSON by `chalkbook fixtures invite`.
+pub async fn unused_invite(pool: &db::Pool, now: Instant) -> Result<InviteCode, Error> {
+    let mut tx = db::write_tx(pool).await?;
+    let (_, code) = create_invite(&mut tx, now).await?;
+    tx.commit().await?;
+    Ok(code)
 }
 
 /// What a test needs to know about a loaded fixture. Printed as JSON by
@@ -225,6 +233,16 @@ impl From<db::Error> for Error {
     fn from(error: db::Error) -> Self {
         Self::Db(error)
     }
+}
+
+async fn create_invite(
+    tx: &mut db::WriteTx,
+    created_at: Instant,
+) -> Result<(db::invites::InviteId, InviteCode), Error> {
+    let code = random_code()?;
+    let expires_at = clock::after(created_at, INVITE_LIFETIME);
+    let id = db::invites::create(tx, &code.hash(), created_at, expires_at).await?;
+    Ok((id, code))
 }
 
 fn random_code() -> Result<InviteCode, Error> {
