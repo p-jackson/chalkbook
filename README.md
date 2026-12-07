@@ -40,7 +40,7 @@ On first run it installs the npm packages and Playwright's WebKit. If a cargo to
 6. migrations: none merged into `main` has changed, and `.sqlx/` matches the queries
 7. the Rust tests: domain, db, web in-process, and the `boundaries` rules
 8. `tsc` and eslint in `e2e/`
-9. Playwright: `functional` in native WebKit, and `visual` (the `@visual` screenshot baselines) with its browser in the pinned Playwright container
+9. Playwright: `functional` in native WebKit, and `visual` (the `@visual` screenshot baselines) with its browser in the pinned Playwright container. CI passes `--functional-in-container`, which runs both in the container
 
 It checks that Docker is running before step 1. For quicker loops while you work, use `cargo xtask lint`, `cargo xtask test` and `cargo xtask e2e [--project functional|visual]`. Only `--project functional` works without Docker.
 

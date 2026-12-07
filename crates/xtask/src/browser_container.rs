@@ -34,8 +34,8 @@ pub(crate) struct BrowserContainer {
 impl BrowserContainer {
     pub(crate) fn start(e2e_dir: &Path) -> anyhow::Result<Self> {
         let version = playwright_version(e2e_dir)?;
-        let image = format!("mcr.microsoft.com/playwright:v{version}-noble");
-        eprintln!("==> starting the visual tests' browser in {image}");
+        let image = image(&version);
+        eprintln!("==> starting the pinned container's browser in {image}");
         let output = Command::new("docker")
             .args([
                 "run",
@@ -117,6 +117,10 @@ impl Drop for BrowserContainer {
     }
 }
 
+fn image(version: &str) -> String {
+    format!("mcr.microsoft.com/playwright:v{version}-noble")
+}
+
 fn playwright_version(e2e_dir: &Path) -> anyhow::Result<String> {
     let path = e2e_dir.join("package.json");
     let text = std::fs::read_to_string(&path)
@@ -151,6 +155,14 @@ mod tests {
     fn e2e_pins_an_exact_playwright_version() {
         let e2e = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../e2e");
         playwright_version(&e2e).unwrap();
+    }
+
+    #[test]
+    fn ci_pulls_the_image_the_tests_use() {
+        let workflow =
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("../../.github/workflows/check.yml");
+        let workflow = std::fs::read_to_string(workflow).unwrap();
+        assert!(workflow.contains(&image("$version")));
     }
 
     #[test]
