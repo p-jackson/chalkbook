@@ -2,6 +2,8 @@ use crate::support::{NOW, TestDb, WELL_FORMED_PASSWORD_HASH};
 use db::users::{self, Credentials, NewUser};
 use domain::{account::Email, login::TokenHash, model::UserId};
 
+const NEW_PASSWORD_HASH: &str = "$argon2id$v=19$m=8,t=1,p=1$bmV3c2FsdA$bmV3aGFzaG5ld2hhc2g";
+
 fn email(text: &str) -> Email {
     Email::parse(text).unwrap()
 }
@@ -114,6 +116,47 @@ async fn a_rolled_back_user_is_not_created() {
             .unwrap(),
         None
     );
+}
+
+#[tokio::test]
+async fn setting_a_password_changes_only_that_users() {
+    let db = TestDb::new().await;
+    let me = db.user("me@example.com").await;
+    let you = db.user("you@example.com").await;
+
+    let mut tx = db::write_tx(&db.pool).await.unwrap();
+    let changed = users::set_password(&mut tx, me, NEW_PASSWORD_HASH)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+
+    assert!(changed);
+    for (address, user, password_hash) in [
+        ("me@example.com", me, NEW_PASSWORD_HASH),
+        ("you@example.com", you, WELL_FORMED_PASSWORD_HASH),
+    ] {
+        assert_eq!(
+            users::credentials(&db.pool, &email(address)).await.unwrap(),
+            Some(Credentials {
+                user,
+                password_hash: password_hash.to_owned()
+            })
+        );
+    }
+}
+
+#[tokio::test]
+async fn a_missing_users_password_cant_be_set() {
+    let db = TestDb::new().await;
+    let gone = db.user("me@example.com").await;
+    db.delete_user(gone).await;
+
+    let mut tx = db::write_tx(&db.pool).await.unwrap();
+    let changed = users::set_password(&mut tx, gone, NEW_PASSWORD_HASH)
+        .await
+        .unwrap();
+
+    assert!(!changed);
 }
 
 #[tokio::test]

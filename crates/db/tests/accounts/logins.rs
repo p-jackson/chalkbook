@@ -170,3 +170,23 @@ async fn deleting_a_user_deletes_their_logins() {
     assert_eq!(logins::find(&db.pool, &MINE, NOW).await.unwrap(), None);
     assert!(logins::find(&db.pool, &YOURS, NOW).await.unwrap().is_some());
 }
+
+#[tokio::test]
+async fn deleting_all_logins_touches_only_that_users() {
+    let db = TestDb::new().await;
+    let me = db.user("me@example.com").await;
+    let you = db.user("you@example.com").await;
+    let my_other = TokenHash::new([3; 32]);
+    log_in(&db, me, &MINE, NOW).await;
+    log_in(&db, me, &my_other, NOW).await;
+    log_in(&db, you, &YOURS, NOW).await;
+
+    let mut tx = db::write_tx(&db.pool).await.unwrap();
+    let deleted = logins::delete_all(&mut tx, me).await.unwrap();
+    tx.commit().await.unwrap();
+
+    assert_eq!(deleted, 2);
+    assert_eq!(logins::find(&db.pool, &MINE, NOW).await.unwrap(), None);
+    assert_eq!(logins::find(&db.pool, &my_other, NOW).await.unwrap(), None);
+    assert!(logins::find(&db.pool, &YOURS, NOW).await.unwrap().is_some());
+}

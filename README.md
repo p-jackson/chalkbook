@@ -81,13 +81,14 @@ Sign-up needs an invite. The admin makes them, and each code works once within 1
 DATABASE_PATH=chalkbook.db target/debug/chalkbook invite create --count 3
 ```
 
-It prints each code with its `/signup?invite=CODE` link. There's no password reset: the login page tells people to contact the admin.
-
-To delete a user and everything they own, without being asked first:
+It prints each code with its `/signup?invite=CODE` link. There's no self-serve password reset: the login page tells people to contact the admin, who sets a new one:
 
 ```sh
+DATABASE_PATH=chalkbook.db target/debug/chalkbook user set-password someone@example.com
 DATABASE_PATH=chalkbook.db target/debug/chalkbook user delete someone@example.com
 ```
+
+`set-password` prompts for the password and logs the user out everywhere. `delete` removes the user and everything they own, without asking first.
 
 To click through it, by hand or with the Playwright MCP that `.mcp.json` configures (WebKit at iPhone 15):
 

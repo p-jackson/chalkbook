@@ -119,5 +119,5 @@ A single-use code from the admin that lets one person sign up. It expires 14 day
 _Avoid_: Invitation, referral
 
 **Login**:
-One browser's signed-in state for one user. It lasts 30 days from when it was last extended, is extended at most once a day while it's used, and ends early when that browser logs out.
+One browser's signed-in state for one user. It lasts 30 days from when it was last extended, is extended at most once a day while it's used, and ends early when that browser logs out or the user's password changes.
 _Avoid_: Session (a **Session** is training)

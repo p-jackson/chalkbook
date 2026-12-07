@@ -62,6 +62,25 @@ pub async fn credentials(pool: &Pool, email: &Email) -> Result<Option<Credential
     }))
 }
 
+/// Replaces `user`'s password with an Argon2id `password_hash`. Their Logins
+/// stay: the caller deletes them in the same transaction. Returns false if
+/// there's no such user.
+pub async fn set_password(
+    tx: &mut WriteTx,
+    user: UserId,
+    password_hash: &str,
+) -> Result<bool, Error> {
+    let user = user.get();
+    let result = sqlx::query!(
+        "UPDATE users SET password_hash = ? WHERE id = ?",
+        password_hash,
+        user,
+    )
+    .execute(tx.conn())
+    .await?;
+    Ok(result.rows_affected() == 1)
+}
+
 /// Deletes `user` and, by cascade, every row they own. The invite they used
 /// stays used. Returns false if there's no such user.
 pub async fn delete(tx: &mut WriteTx, user: UserId) -> Result<bool, Error> {

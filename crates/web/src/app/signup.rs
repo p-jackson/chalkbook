@@ -1,5 +1,5 @@
 use domain::{
-    account::{self, Email, EmailError, PASSWORD_MAX_CHARS, PASSWORD_MIN_CHARS, PasswordError},
+    account::{Email, EmailError, PASSWORD_MIN_CHARS},
     invite::InviteCode,
 };
 use serde::Deserialize;
@@ -57,7 +57,6 @@ pub(crate) async fn signup_page(cx: &Cx) -> Result<impl View> {
 async fn sign_up(cx: &Cx, Form(form): Form<SignupForm>) -> Result<impl View> {
     let invite = InviteCode::parse(&form.invite);
     let email = Email::parse(&form.email);
-    let password = account::check_new_password(&form.password);
     let invite_usable_so_far = match &invite {
         Some(code) => db::invites::is_usable(pool(cx), &code.hash(), auth::clock(cx).now()).await?,
         None => false,
@@ -68,14 +67,7 @@ async fn sign_up(cx: &Cx, Form(form): Form<SignupForm>) -> Result<impl View> {
             EmailError::Malformed => EMAIL_MALFORMED,
             EmailError::TooLong => EMAIL_TOO_LONG,
         }),
-        password: password.err().map(|error| match error {
-            PasswordError::TooShort => {
-                format!("Password must be at least {PASSWORD_MIN_CHARS} characters")
-            }
-            PasswordError::TooLong => {
-                format!("Password must be at most {PASSWORD_MAX_CHARS} characters")
-            }
-        }),
+        password: auth::new_password_error(&form.password),
     };
     if let (Some(invite), true, Ok(email), None) =
         (&invite, invite_usable_so_far, &email, &errors.password)

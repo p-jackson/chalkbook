@@ -4,7 +4,7 @@ mod password;
 pub(crate) mod token_store;
 
 use domain::{
-    account::{Email, PASSWORD_MAX_CHARS},
+    account::{self, Email, PASSWORD_MAX_CHARS, PASSWORD_MIN_CHARS, PasswordError},
     clock::Clock,
     login::{self, TokenHash},
     login_attempts::TooManyAttempts,
@@ -174,6 +174,19 @@ pub(crate) async fn log_in(cx: &Cx, user: UserId) -> topcoat::Result<()> {
     db::logins::create(&mut tx, user, &TokenHash::new(*started.token_hash), now).await?;
     tx.commit().await?;
     Ok(())
+}
+
+pub(crate) fn new_password_error(password: &str) -> Option<String> {
+    account::check_new_password(password)
+        .err()
+        .map(|error| match error {
+            PasswordError::TooShort => {
+                format!("Password must be at least {PASSWORD_MIN_CHARS} characters")
+            }
+            PasswordError::TooLong => {
+                format!("Password must be at most {PASSWORD_MAX_CHARS} characters")
+            }
+        })
 }
 
 pub(crate) async fn log_out(cx: &Cx) -> topcoat::Result<()> {
