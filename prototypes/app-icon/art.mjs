@@ -12,7 +12,7 @@ const L = (x1, y1, x2, y2, w, c) => `<path d="M${x1} ${y1}L${x2} ${y2}" stroke="
 const chalked = (strokes, opts, look) => "data:image/png;base64," + png(compose(draw(strokes, { grain: 13, soft: .2, bite: .86, ...opts }), look)).toString("base64");
 
 const W = 126;
-const tallyStrokes = [
+export const tallyStrokes = [
   { pts: seg([236, 384], [218, 648], 4), width: () => W, pressure: t => 1.02 - .1 * t, seed: 1 },
   { pts: seg([376, 262], [392, 768], -5), width: () => W, pressure: t => 1.04 - .12 * t, seed: 2 },
   { pts: seg([650, 270], [634, 758], 5), width: () => W, pressure: t => 1.03 - .1 * t, seed: 3 },
