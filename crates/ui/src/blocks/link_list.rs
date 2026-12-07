@@ -59,6 +59,7 @@ pub async fn link_row(
                 }
                 row_text(label: label, tag: tag, detail: detail)
                 if let Some(value) = value {
+                    " "
                     <span class="min-w-0 max-w-3/5 break-words text-right text-muted-foreground">(value)</span>
                 }
                 if kind == LinkRowKind::Open {
