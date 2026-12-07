@@ -143,13 +143,16 @@ pub(crate) async fn attempt_login(
     Ok(LoginOutcome::LoggedIn)
 }
 
+fn longer_than_any_accounts_password(password: &str) -> bool {
+    password.chars().count() > PASSWORD_MAX_CHARS
+}
+
 async fn check_credentials(
     cx: &Cx,
     email: Option<&Email>,
     password: &str,
 ) -> topcoat::Result<Option<UserId>> {
-    let longer_than_any_accounts_password = password.chars().count() > PASSWORD_MAX_CHARS;
-    if longer_than_any_accounts_password {
+    if longer_than_any_accounts_password(password) {
         return Ok(None);
     }
     let credentials = match email {
@@ -176,6 +179,20 @@ pub(crate) async fn log_in(cx: &Cx, user: UserId) -> topcoat::Result<()> {
     Ok(())
 }
 
+pub(crate) async fn is_current_password(
+    cx: &Cx,
+    user: UserId,
+    password: String,
+) -> topcoat::Result<bool> {
+    if longer_than_any_accounts_password(&password) {
+        return Ok(false);
+    }
+    match db::users::password_hash(pool(cx), user).await? {
+        Some(hash) => password::verify(password, hash).await,
+        None => Ok(false),
+    }
+}
+
 pub(crate) fn new_password_error(password: &str) -> Option<String> {
     account::check_new_password(password)
         .err()
@@ -187,6 +204,22 @@ pub(crate) fn new_password_error(password: &str) -> Option<String> {
                 format!("Password must be at most {PASSWORD_MAX_CHARS} characters")
             }
         })
+}
+
+pub(crate) async fn change_password(
+    cx: &Cx,
+    user: UserId,
+    new_password: String,
+) -> topcoat::Result<()> {
+    let password_hash = hash_password(new_password).await?;
+    let now = clock(cx).now();
+    let mut tx = db::write_tx(pool(cx)).await?;
+    db::users::set_password(&mut tx, user, &password_hash).await?;
+    db::logins::delete_all(&mut tx, user).await?;
+    let rotated = session::start(cx).await?;
+    db::logins::create(&mut tx, user, &TokenHash::new(*rotated.token_hash), now).await?;
+    tx.commit().await?;
+    Ok(())
 }
 
 pub(crate) async fn log_out(cx: &Cx) -> topcoat::Result<()> {

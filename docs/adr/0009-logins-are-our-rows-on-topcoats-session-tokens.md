@@ -10,6 +10,8 @@ The router's layers run most recently added first, so `RuntimeLayer` turns a pag
 
 Passwords are Argon2id at OWASP's first recommendation (19 MiB, 2 iterations, 1 lane). They're hashed in `spawn_blocking`, before any write transaction opens, so the write lock isn't held while hashing. A password longer than `PASSWORD_MAX_CHARS` is refused without hashing. An unknown email is verified against a hash nobody has, so every failed login looks the same and takes as long.
 
+Changing the password deletes every Login the user has and starts a new one for the browser that changed it, in one transaction. The old cookie stops working even in that browser.
+
 Failed logins are limited in memory, since there's only one Machine (ADR 0007): 10 in 15 minutes for an email, and 50 for a client, which is the address in `Fly-Client-IP` or its /64 for IPv6. Past the limit, a login is refused without checking the password, even if it's the right one. An attempt counts as failed until it succeeds, so guesses sent at the same time can't slip past the limit. Restarting the server clears the limits. Without the header, as in development, only the limit per email applies.
 
 ## Considered Options
