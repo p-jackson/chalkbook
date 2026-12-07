@@ -123,7 +123,7 @@ struct ServeArgs {
     #[arg(
         long,
         value_name = "UNIX_MILLIS",
-        help = "Freeze the clock at this instant, in milliseconds since the Unix epoch, so every request sees the same \"now\". For screenshots and fixtures"
+        help = "Freeze the clock at this instant, in milliseconds since the Unix epoch, so every request sees the same \"now\" until `POST /_clock` with `now=UNIX_MILLIS` moves it. For screenshots and fixtures"
     )]
     frozen_clock: Option<i64>,
 }
@@ -132,7 +132,9 @@ impl ServeArgs {
     #[cfg(feature = "test-support")]
     fn clock(&self) -> Clock {
         self.frozen_clock.map_or(Clock::System, |millis| {
-            Clock::Frozen(domain::model::Instant::from_unix_millis(millis))
+            Clock::Frozen(clock::FrozenClock::at(
+                domain::model::Instant::from_unix_millis(millis),
+            ))
         })
     }
 

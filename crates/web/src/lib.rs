@@ -13,6 +13,8 @@ mod app;
 mod auth;
 pub mod cli;
 #[cfg(feature = "test-support")]
+mod move_clock;
+#[cfg(feature = "test-support")]
 mod playground;
 mod pre_migrate;
 mod shell;
@@ -32,6 +34,7 @@ pub fn router(pool: db::Pool, clock: Clock, assets: AssetBundle) -> Router {
         .with(topcoat::session::SessionTokenStore::new(
             auth::token_store::PlainCookieTokenStore,
         ))
+        .route(move_clock::move_clock)
         .page(playground::index)
         .page(playground::example_page);
     routes.build()

@@ -161,8 +161,8 @@ pub(crate) async fn log_out(cx: &Cx) -> topcoat::Result<()> {
     Ok(())
 }
 
-pub(crate) fn clock(cx: &Cx) -> Clock {
-    *context::<Clock>(cx)
+pub(crate) fn clock(cx: &Cx) -> &Clock {
+    context(cx)
 }
 
 #[cfg(test)]

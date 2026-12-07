@@ -4,7 +4,10 @@ use std::{
     sync::{Mutex, OnceLock},
 };
 
-use domain::{clock::Clock, model::Instant};
+use domain::{
+    clock::{Clock, FrozenClock},
+    model::Instant,
+};
 use scraper::{Html, Selector};
 use tempfile::TempDir;
 use topcoat::{
@@ -23,7 +26,8 @@ pub(crate) fn now_plus(millis: i64) -> Instant {
 }
 
 pub(crate) struct TestApp {
-    router: Mutex<Router>,
+    router: Router,
+    clock: FrozenClock,
     pub(crate) pool: db::Pool,
     _dir: TempDir,
 }
@@ -65,16 +69,18 @@ impl TestApp {
         let pool = web::cli::open_database(&dir.path().join("test.db"), db::IfMissing::Create)
             .await
             .unwrap();
-        let router = web::router(pool.clone(), Clock::Frozen(NOW), assets());
+        let clock = FrozenClock::at(NOW);
+        let router = web::router(pool.clone(), Clock::Frozen(clock.clone()), assets());
         Self {
-            router: Mutex::new(router),
+            router,
+            clock,
             pool,
             _dir: dir,
         }
     }
 
     pub(crate) fn set_now(&self, now: Instant) {
-        *self.router.lock().unwrap() = web::router(self.pool.clone(), Clock::Frozen(now), assets());
+        self.clock.set(now);
     }
 
     pub(crate) async fn load(&self, fixture: &str, user: &str) -> fixtures::Handle {
@@ -94,8 +100,7 @@ impl TestApp {
     }
 
     async fn handle(&self, request: Request) -> TestResponse {
-        let router = self.router.lock().unwrap().clone();
-        let response = router.handle(request).await;
+        let response = self.router.handle(request).await;
         let status = response.status();
         let header = |name: &str| {
             response
