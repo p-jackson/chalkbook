@@ -50,13 +50,18 @@ const DUMBBELL: Option<Kg> = Kg::from_grams(2_000);
 const MACHINE: Option<Kg> = Kg::from_grams(5_000);
 const BODYWEIGHT: Option<Kg> = None;
 
-const STARTERS: [(&str, Option<Kg>); 25] = [
+const STARTERS: [(&str, Option<Kg>); 32] = [
     ("Squat", BARBELL),
     ("Front Squat", BARBELL),
+    ("Pause Squat", BARBELL),
+    ("Pin Squat", BARBELL),
+    ("Tempo Squat", BARBELL),
     ("Bench Press", BARBELL),
+    ("Pause Bench Press", BARBELL),
     ("Close-Grip Bench Press", BARBELL),
     ("Incline Bench Press", BARBELL),
     ("Deadlift", BARBELL),
+    ("Pause Deadlift", BARBELL),
     ("Romanian Deadlift", BARBELL),
     ("Overhead Press", BARBELL),
     ("Barbell Row", BARBELL),
@@ -68,6 +73,7 @@ const STARTERS: [(&str, Option<Kg>); 25] = [
     ("Lateral Raise", DUMBBELL),
     ("Bulgarian Split Squat", DUMBBELL),
     ("Leg Press", MACHINE),
+    ("Hack Squat", MACHINE),
     ("Leg Extension", MACHINE),
     ("Leg Curl", MACHINE),
     ("Calf Raise", MACHINE),
@@ -76,6 +82,7 @@ const STARTERS: [(&str, Option<Kg>); 25] = [
     ("Triceps Pushdown", MACHINE),
     ("Pull-Up", BODYWEIGHT),
     ("Dip", BODYWEIGHT),
+    ("Back Extension", BODYWEIGHT),
 ];
 
 /// The names and Load Steps of the Exercises a new user starts with. They're
