@@ -28,6 +28,8 @@ jobs:
           nohup docker pull --quiet "mcr.microsoft.com/playwright:v$version-noble" > "$RUNNER_TEMP/playwright-pull.log" 2>&1 &
 
       - uses: Swatinem/rust-cache@v2
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
 
       - uses: actions/setup-node@v7
         with:
