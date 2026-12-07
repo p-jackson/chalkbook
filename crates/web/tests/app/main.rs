@@ -5,6 +5,7 @@
 
 mod account;
 mod admin;
+mod exercises;
 mod login;
 mod login_limit;
 mod logout;

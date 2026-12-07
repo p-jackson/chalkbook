@@ -45,3 +45,9 @@ pub const TRENDING_UP: IconData = outline!(
 
 /// Lucide `chevron-left`: the back button.
 pub const CHEVRON_LEFT: IconData = outline!(r#"<path d="m15 18-6-6 6-6"/>"#);
+
+/// Lucide `chevron-right`: a list row that opens something.
+pub const CHEVRON_RIGHT: IconData = outline!(r#"<path d="m9 18 6-6-6-6"/>"#);
+
+/// Lucide `plus`: a list row that adds something.
+pub const PLUS: IconData = outline!(r#"<path d="M5 12h14"/><path d="M12 5v14"/>"#);

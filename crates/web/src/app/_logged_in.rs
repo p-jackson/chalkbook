@@ -9,6 +9,7 @@ use ui::{blocks::empty_state::empty_state, shell::Tab};
 use crate::{auth::require_user, shell::shell};
 
 pub(crate) mod account;
+pub(crate) mod exercises;
 pub(crate) mod progress;
 pub(crate) mod sessions;
 pub(crate) mod workouts;

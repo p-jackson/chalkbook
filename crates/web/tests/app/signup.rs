@@ -1,24 +1,10 @@
 use domain::invite::InviteCode;
 use topcoat::router::StatusCode;
 
-use crate::support::{TestApp, TestClient, select};
+use crate::support::{TestApp, TestClient, field_error, select};
 
 const INVITE_INVALID: &str = "That invite code isn't valid";
 const EMAIL_TAKEN: &str = "That email is already registered";
-
-fn field_error(response: &crate::support::TestResponse, name: &str) -> Option<String> {
-    let html = response.html();
-    let input = html
-        .select(&select(&format!("input[name={name}]")))
-        .next()?;
-    let described_by = input.attr("aria-describedby")?;
-    described_by.split(' ').find_map(|id| {
-        let element = html
-            .select(&select(&format!(r#"[id="{id}"][data-slot=field-error]"#)))
-            .next()?;
-        Some(element.text().collect::<String>())
-    })
-}
 
 async fn sign_up(
     app: &TestApp,
@@ -100,6 +86,38 @@ async fn signing_up_logs_the_new_user_in() {
         )
         .await;
     assert_eq!(from_another_browser.status, StatusCode::SEE_OTHER);
+}
+
+#[tokio::test]
+async fn a_new_user_starts_with_the_starter_exercises() {
+    let app = TestApp::new().await;
+    let fixture = app.load("invites", "alice").await;
+    let client = app.client();
+
+    client
+        .post_form(
+            "/signup",
+            &[
+                ("invite", &fixture.invites["unused"]),
+                ("email", "new@example.test"),
+                ("password", "a long password"),
+            ],
+        )
+        .await;
+
+    let progress = client.get("/progress").await;
+    let html = progress.html();
+    let mut shown: Vec<String> = html
+        .select(&select("main section li a"))
+        .map(|link| link.text().collect::<String>().trim().to_owned())
+        .filter(|label| label != "New Exercise")
+        .collect();
+    shown.sort();
+    let mut starters: Vec<String> = domain::exercise::starters()
+        .map(|(name, _)| name.as_str().to_owned())
+        .collect();
+    starters.sort();
+    assert_eq!(shown, starters);
 }
 
 #[tokio::test]

@@ -1,5 +1,6 @@
 use domain::{
     account::{Email, EmailError, PASSWORD_MIN_CHARS},
+    exercise,
     invite::InviteCode,
 };
 use serde::Deserialize;
@@ -120,6 +121,9 @@ async fn create_account(
     if !db::invites::use_up(&mut tx, found, user, now).await? {
         tx.rollback().await?;
         return Ok(Created::InviteInvalid);
+    }
+    for (name, load_step) in exercise::starters() {
+        db::exercises::create(&mut tx, user, &name, load_step).await?;
     }
     tx.commit().await?;
     Ok(Created::Yes(user))

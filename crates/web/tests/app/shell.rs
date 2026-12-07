@@ -6,14 +6,15 @@ const TAB_ROOTS: [(&str, &str, &str); 4] = [
     ("/", "Today", "No Workouts yet"),
     ("/sessions", "Sessions", "No Sessions yet"),
     ("/workouts", "Workouts", "No Workouts yet"),
-    ("/progress", "Progress", "Nothing yet"),
+    ("/progress", "Progress", "No Exercises yet"),
 ];
 
-const PAGES: [(&str, &str); 5] = [
+const PAGES: [(&str, &str); 6] = [
     ("/", "Today"),
     ("/sessions", "Sessions"),
     ("/workouts", "Workouts"),
     ("/progress", "Progress"),
+    ("/exercises/new", "Progress"),
     ("/account", "Today"),
 ];
 
