@@ -4,7 +4,7 @@ const TABS = [
   { name: "Today", path: "/", empty: "No Workouts yet" },
   { name: "Sessions", path: "/sessions", empty: "No Sessions yet" },
   { name: "Workouts", path: "/workouts", empty: "No Workouts yet" },
-  { name: "Progress", path: "/progress", empty: "Nothing yet" },
+  { name: "Progress", path: "/progress", empty: "No Exercises yet" },
 ] as const;
 
 test("the tab bar reaches every tab root and marks the current one", async ({ page, fixture }) => {

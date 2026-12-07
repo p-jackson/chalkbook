@@ -53,12 +53,15 @@ pub(crate) async fn shell(
     })
 }
 
-fn back_link(cx: &Cx, parent: Parent) -> BackLink {
-    let back = query_params::<BackQuery>(cx)
+pub(crate) fn back_override(cx: &Cx) -> Option<&str> {
+    query_params::<BackQuery>(cx)
         .ok()
         .and_then(|query| query.back.as_deref())
-        .and_then(auth::local_path);
-    match back {
+        .and_then(auth::local_path)
+}
+
+fn back_link(cx: &Cx, parent: Parent) -> BackLink {
+    match back_override(cx) {
         Some(back) => BackLink {
             href: back.to_owned(),
             label: "Back".to_owned(),

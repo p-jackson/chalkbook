@@ -17,7 +17,7 @@ pub async fn page_header(
 ) -> Result<impl View> {
     Ok(view! {
         <header class="flex min-h-10 items-center justify-between gap-4">
-            <h1 class="min-w-0 text-3xl font-bold tracking-tight">(title)</h1>
+            <h1 class="min-w-0 break-words text-3xl font-bold tracking-tight">(title)</h1>
             if let Some(account) = account {
                 <a
                     href=(account.href)

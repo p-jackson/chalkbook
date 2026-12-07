@@ -19,6 +19,7 @@ interface Server {
 export interface Handle {
   user: { id: number; name: string; email: string; password: string };
   invites?: Record<string, string>;
+  exercises?: Record<string, number>;
 }
 
 export type LoadFixture = (name: string, options?: { user?: string }) => Promise<Handle>;

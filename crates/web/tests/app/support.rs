@@ -63,6 +63,20 @@ pub(crate) fn select(selector: &str) -> Selector {
     Selector::parse(selector).unwrap()
 }
 
+pub(crate) fn field_error(response: &TestResponse, name: &str) -> Option<String> {
+    let html = response.html();
+    let input = html
+        .select(&select(&format!("input[name={name}]")))
+        .next()?;
+    let described_by = input.attr("aria-describedby")?;
+    described_by.split(' ').find_map(|id| {
+        let element = html
+            .select(&select(&format!(r#"[id="{id}"][data-slot=field-error]"#)))
+            .next()?;
+        Some(element.text().collect::<String>())
+    })
+}
+
 impl TestApp {
     pub(crate) async fn new() -> Self {
         let dir = tempfile::tempdir().unwrap();
