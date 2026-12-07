@@ -12,6 +12,9 @@ pub mod invite;
 /// extended at most once every [`login::EXTEND_EVERY`] while it's used. Both
 /// times come from the [`clock::Clock`].
 pub mod login;
+/// The limit on guessing passwords: how many logins may fail for one email, and
+/// from one client, before more are refused for a while.
+pub mod login_attempts;
 /// Value types shared by every crate, with only constructors, accessors and
 /// display formatting. Computations are free functions in sibling modules,
 /// never methods on these types, so `ui`, which may import only this module,
