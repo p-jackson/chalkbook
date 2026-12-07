@@ -206,6 +206,33 @@ async fn unknown_paths_are_not_found() {
 }
 
 #[cfg(feature = "test-support")]
+#[tokio::test]
+async fn a_frozen_clock_can_be_moved() {
+    let app = TestApp::new().await;
+    let alice = app.load("user", "alice").await;
+    let client = TestClient::logged_in(&app, &alice).await;
+    let after_the_login_expires = support::now_plus(30 * support::DAY_MILLIS).unix_millis();
+
+    let response = app
+        .client()
+        .post_form("/_clock", &[("now", &after_the_login_expires.to_string())])
+        .await;
+
+    assert_eq!(response.status, StatusCode::NO_CONTENT);
+    assert_eq!(client.get("/").await.status, StatusCode::SEE_OTHER);
+}
+
+#[cfg(not(feature = "test-support"))]
+#[tokio::test]
+async fn the_clock_cant_be_moved_without_test_support() {
+    let app = TestApp::new().await;
+
+    let response = app.client().post_form("/_clock", &[("now", "0")]).await;
+
+    assert_eq!(response.status, StatusCode::NOT_FOUND);
+}
+
+#[cfg(feature = "test-support")]
 mod playground {
     use super::*;
 

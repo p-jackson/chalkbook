@@ -23,6 +23,8 @@ export interface Handle {
 
 export type LoadFixture = (name: string, options?: { user?: string }) => Promise<Handle>;
 
+export type MoveClock = (minutesAfterFrozenNow: number) => Promise<void>;
+
 export const FROZEN_NOW = 1_767_603_600_000;
 
 const chalkbook =
@@ -30,7 +32,7 @@ const chalkbook =
   path.resolve(import.meta.dirname, "../target/debug/chalkbook");
 
 export const test = base.extend<
-  { fixture: LoadFixture },
+  { fixture: LoadFixture; moveClock: MoveClock },
   { server: Server; containerBrowser: undefined }
 >({
   containerBrowser: [
@@ -90,6 +92,17 @@ export const test = base.extend<
       ]);
       return JSON.parse(stdout) as Handle;
     });
+  },
+  moveClock: async ({ server }, use) => {
+    const moveClock: MoveClock = async (minutes) => {
+      const response = await fetch(`${server.url}/_clock`, {
+        method: "POST",
+        body: new URLSearchParams({ now: String(FROZEN_NOW + minutes * 60_000) }),
+      });
+      expect(response.status).toBe(204);
+    };
+    await use(moveClock);
+    await moveClock(0);
   },
 });
 

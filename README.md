@@ -73,7 +73,7 @@ Every `ui` component's named examples render at `/_playground` in builds with th
 DATABASE_PATH=chalkbook.db target/debug/chalkbook serve --init-db
 ```
 
-The `test-support` feature is test and agent tooling, never in the production build: fixtures, the `fixtures` subcommand, `/_playground`, `--frozen-clock`, the cheapest Argon2 parameters for new password hashes, and a plain `session` cookie in place of `__Host-session` (ADR 0009). Builds read the committed `.sqlx/` metadata (`SQLX_OFFLINE=true` in `.cargo/config.toml`), so they never need a database.
+The `test-support` feature is test and agent tooling, never in the production build: fixtures, the `fixtures` subcommand, `/_playground`, `--frozen-clock`, `POST /_clock` (which moves a frozen clock to `now=<Unix milliseconds>`), the cheapest Argon2 parameters for new password hashes, and a plain `session` cookie in place of `__Host-session` (ADR 0009). Builds read the committed `.sqlx/` metadata (`SQLX_OFFLINE=true` in `.cargo/config.toml`), so they never need a database.
 
 Sign-up needs an invite. The admin makes them, and each code works once within 14 days:
 

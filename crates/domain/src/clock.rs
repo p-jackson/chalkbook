@@ -1,22 +1,47 @@
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::{
+    sync::{
+        Arc,
+        atomic::{AtomicI64, Ordering},
+    },
+    time::{Duration, SystemTime, UNIX_EPOCH},
+};
 
 use crate::model::Instant;
 
 /// Where "now" comes from.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug)]
 pub enum Clock {
     /// The operating system's clock.
     System,
-    /// Always the given instant.
-    Frozen(Instant),
+    /// Stopped, until a test moves it.
+    Frozen(FrozenClock),
 }
 
 impl Clock {
-    pub fn now(self) -> Instant {
+    pub fn now(&self) -> Instant {
         match self {
             Self::System => system_now(),
-            Self::Frozen(instant) => instant,
+            Self::Frozen(frozen) => frozen.now(),
         }
+    }
+}
+
+/// A stopped clock. Clones share the same time, so a test can keep one and move
+/// the time a running server sees.
+#[derive(Clone, Debug)]
+pub struct FrozenClock(Arc<AtomicI64>);
+
+impl FrozenClock {
+    pub fn at(instant: Instant) -> Self {
+        Self(Arc::new(AtomicI64::new(instant.unix_millis())))
+    }
+
+    pub fn set(&self, instant: Instant) {
+        self.0.store(instant.unix_millis(), Ordering::SeqCst);
+    }
+
+    fn now(&self) -> Instant {
+        Instant::from_unix_millis(self.0.load(Ordering::SeqCst))
     }
 }
 
@@ -50,11 +75,22 @@ mod tests {
     use super::*;
 
     #[test]
-    fn frozen_clock_always_returns_its_instant() {
+    fn frozen_clock_returns_its_instant_until_moved() {
         let instant = Instant::from_unix_millis(1_764_892_800_000);
-        let clock = Clock::Frozen(instant);
+        let clock = Clock::Frozen(FrozenClock::at(instant));
         assert_eq!(clock.now(), instant);
         assert_eq!(clock.now(), instant);
+    }
+
+    #[test]
+    fn moving_a_frozen_clock_moves_its_clones() {
+        let frozen = FrozenClock::at(Instant::from_unix_millis(1_000));
+        let clock = Clock::Frozen(frozen.clone());
+
+        frozen.set(Instant::from_unix_millis(2_000));
+
+        assert_eq!(clock.now(), Instant::from_unix_millis(2_000));
+        assert_eq!(clock.clone().now(), Instant::from_unix_millis(2_000));
     }
 
     #[test]
