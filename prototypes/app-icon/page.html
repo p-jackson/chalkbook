@@ -1,0 +1,218 @@
+<title>Chalkbook App Icon</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<meta name="apple-mobile-web-app-title" content="Chalkbook">
+<link rel="icon" id="favicon" href="data:,">
+<link rel="apple-touch-icon" id="touch" href="data:,">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400..700&display=swap">
+<!--
+  PROTOTYPE: throwaway. Lives on the prototype/app-icon branch only, never main.
+  Question (issue #53): what does Chalkbook's icon look like? Five directions, switchable via
+  ?variant=A|B|C|D|E (&colour=1|2|3) or #a1, the pink bar, or the left and right arrow keys.
+  Built by `node prototypes/app-icon/build.mjs` from page.html, art.mjs and chalk.mjs.
+-->
+<style>
+  /* Layout: the chosen icon and its case on the left, the Home Screen on the right, then the other places it appears. */
+  :root {
+    --bg: oklch(0.9875 0.003 260); --fg: oklch(0.24 0.012 260); --card: oklch(0.995 0.003 260); --dim: oklch(0.51 0.014 260);
+    --line: oklch(0.9 0.008 260); --fill: oklch(0.93 0.006 260); --solid: oklch(0.21 0.02 260); --on-solid: oklch(0.985 0.003 260);
+    --proto: #e6007a; --on-proto: #fff;
+    --sans: "Geist", ui-sans-serif, system-ui, sans-serif;
+  }
+  @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+    --bg: oklch(0.17 0.012 260); --fg: oklch(0.93 0.006 260); --card: oklch(0.22 0.012 260); --dim: oklch(0.68 0.012 260);
+    --line: oklch(0.3 0.012 260); --fill: oklch(0.29 0.012 260); --solid: oklch(0.92 0.008 260); --on-solid: oklch(0.21 0.015 260); color-scheme: dark } }
+  :root[data-theme="dark"] {
+    --bg: oklch(0.17 0.012 260); --fg: oklch(0.93 0.006 260); --card: oklch(0.22 0.012 260); --dim: oklch(0.68 0.012 260);
+    --line: oklch(0.3 0.012 260); --fill: oklch(0.29 0.012 260); --solid: oklch(0.92 0.008 260); --on-solid: oklch(0.21 0.015 260); color-scheme: dark }
+  *, *::before, *::after { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--fg); font: 16px/1.5 var(--sans); -webkit-font-smoothing: antialiased; }
+  h1, h2, h3, p, figure { margin: 0; }
+  h1, h2 { text-wrap: balance; letter-spacing: -.02em; line-height: 1.15; }
+  button { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; }
+  :focus-visible { outline: 2px solid var(--proto); outline-offset: 3px; }
+  img { display: block; }
+  .wrap { max-width: 1080px; margin: 0 auto; padding-block: 32px 168px; padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); display: grid; gap: 48px; }
+  .lead { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 393px); gap: 56px; align-items: start; }
+  .case { display: grid; gap: 24px; justify-items: start; }
+  .case .big { width: 232px; height: 232px; border-radius: 22.5%; box-shadow: 0 0 0 1px color-mix(in oklab, var(--fg) 8%, transparent); }
+  .case h1 { font-size: 34px; font-weight: 650; }
+  .case .line { font-size: 19px; line-height: 1.4; margin-top: 8px; max-width: 32ch; text-wrap: pretty; }
+  .case .body { display: grid; gap: 12px; max-width: 58ch; color: var(--dim); }
+  .case .body b { color: var(--fg); font-weight: 600; }
+  .choices { display: flex; flex-wrap: wrap; gap: 8px; }
+  .chip { display: flex; align-items: center; gap: 8px; min-height: 44px; padding: 6px 14px 6px 8px; border: 1px solid var(--line); border-radius: 999px; background: var(--card); font-size: 14px; font-weight: 500; }
+  .chip img { width: 30px; height: 30px; border-radius: 8px; }
+  .chip[aria-pressed="true"] { border-color: var(--fg); box-shadow: inset 0 0 0 1px var(--fg); }
+  h2 { font-size: 20px; font-weight: 600; }
+  .sub { color: var(--dim); font-size: 14px; margin-top: 4px; max-width: 62ch; }
+  .seg { display: inline-flex; padding: 3px; gap: 2px; border-radius: 10px; background: var(--fill); }
+  .seg button { min-height: 36px; padding: 0 14px; border-radius: 8px; font-size: 14px; font-weight: 500; color: var(--dim); }
+  .seg button[aria-pressed="true"] { background: var(--card); color: var(--fg); }
+  .home { display: grid; gap: 14px; justify-items: center; }
+  .phone { width: 100%; border-radius: 44px; overflow: hidden; padding: 16px 24px 18px; color: #fff; background: linear-gradient(165deg, #a9c3d8 0%, #d9cfc4 48%, #c08d77 100%); box-shadow: 0 0 0 1px color-mix(in oklab, var(--fg) 14%, transparent); }
+  .phone[data-look="dark"], .phone[data-look="tinted"] { background: linear-gradient(165deg, #1b2a3a 0%, #23222e 50%, #3a2226 100%); }
+  .status { display: flex; justify-content: space-between; font-size: 15px; font-weight: 600; padding: 0 8px 22px; }
+  .apps { display: grid; grid-template-columns: repeat(4, 60px); justify-content: space-between; row-gap: 20px; }
+  .app { display: grid; justify-items: center; gap: 5px; font-size: 11.5px; line-height: 1.2; white-space: nowrap; text-shadow: 0 0 4px rgb(0 0 0 / 35%); }
+  .app svg text { text-shadow: none; }
+  .app > img, .app > svg { width: 60px; height: 60px; border-radius: 13.5px; display: block; }
+  .phone[data-look="tinted"] :is(.app > img, .app > svg) { filter: grayscale(1) contrast(1.15) sepia(1) hue-rotate(165deg) saturate(1.7) brightness(.86); }
+  .dock { margin: 34px -12px 0; padding: 14px 12px; border-radius: 30px; background: rgb(255 255 255 / 26%); }
+  .places { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 48px 56px; align-items: start; }
+  .place { display: grid; gap: 18px; min-width: 0; }
+  .strip { display: flex; align-items: end; gap: 2px; padding: 8px 8px 0; border-radius: 10px 10px 0 0; overflow: hidden; background: #dde0e5; color: #30353d; font: 12px/1 var(--sans); }
+  .strip.night { background: #15181d; color: #c9ced6; }
+  .tab { display: flex; align-items: center; gap: 8px; padding: 9px 12px; min-width: 0; flex: 1 1 0; border-radius: 8px 8px 0 0; white-space: nowrap; overflow: hidden; }
+  .tab.on { background: #fff; flex: 1.3 1 0; } .night .tab.on { background: #2b3038; color: #fff; }
+  .tab img { width: 16px; height: 16px; flex: none; } .tab i { width: 16px; height: 16px; border-radius: 4px; background: currentColor; opacity: .28; flex: none; }
+  .strips { display: grid; gap: 12px; }
+  .pixels { display: flex; flex-wrap: wrap; gap: 20px; }
+  .pixels figure { display: grid; gap: 8px; font-size: 13px; color: var(--dim); }
+  .pixels canvas { width: 144px; height: 144px; image-rendering: pixelated; border-radius: 6px; display: block; }
+  .crops { display: flex; flex-wrap: wrap; gap: 24px; align-items: end; }
+  .crops figure { display: grid; gap: 10px; font-size: 13px; color: var(--dim); justify-items: center; }
+  .crops .c { position: relative; width: 120px; height: 120px; overflow: hidden; }
+  .crops .c img { width: 100%; height: 100%; }
+  .crops .safe::after { content: ""; position: absolute; inset: 10%; border: 1.5px dashed var(--proto); border-radius: 50%; }
+  .login { border: 1px solid var(--line); border-radius: 18px; background: var(--bg); padding: 28px 20px; display: grid; gap: 18px; max-width: 393px; }
+  .lock { display: flex; align-items: center; gap: 12px; font-size: 25px; font-weight: 650; letter-spacing: -.03em; }
+  .lock img { width: 44px; height: 44px; border-radius: 10px; }
+  .fake { display: grid; gap: 6px; font-size: 14px; font-weight: 500; } .fake span { height: 44px; border: 1px solid var(--line); border-radius: 8px; background: var(--card); }
+  .fakebtn { height: 40px; display: grid; place-items: center; border-radius: 8px; background: var(--solid); color: var(--on-solid); font-size: 14px; font-weight: 500; }
+  .bar { position: fixed; z-index: 20; left: 50%; bottom: calc(14px + env(safe-area-inset-bottom, 0px)); transform: translateX(-50%); display: grid; gap: 6px; justify-items: center; padding: 8px 10px 10px; border-radius: 22px; background: var(--proto); color: var(--on-proto); box-shadow: 0 10px 30px -6px rgb(0 0 0 / 45%); }
+  .bar :focus-visible { outline-color: #fff; }
+  .bar .name { font-size: 13px; font-weight: 600; white-space: nowrap; }
+  .bar .row { display: flex; align-items: center; gap: 6px; }
+  .bar .arrow { width: 36px; height: 44px; font-size: 22px; line-height: 1; }
+  .bar .pick { padding: 3px; border-radius: 13px; } .bar .pick img { width: 40px; height: 40px; border-radius: 10px; }
+  .bar .pick[aria-pressed="true"] { background: #fff; }
+  @media (max-width: 860px) {
+    .wrap { padding-top: 24px; gap: 40px; } .lead, .places { grid-template-columns: minmax(0, 1fr); gap: 40px; }
+    .case { gap: 20px; } .case .big { width: 168px; height: 168px; } .home { width: 100%; max-width: 393px; justify-self: center; }
+    .crops { gap: 12px; justify-content: space-between; } .crops .c { width: 100px; height: 100px; }
+  }
+</style>
+
+<div class="wrap">
+  <section class="lead">
+    <div class="case">
+      <img class="big" data-art="full" alt="The icon, large">
+      <div><h1 id="name"></h1><p class="line" id="line"></p></div>
+      <div class="choices" id="colours" role="group" aria-label="Colour"></div>
+      <div class="body"><p id="why"></p><p><b>Downside:</b> <span id="watch"></span></p></div>
+    </div>
+    <div class="home">
+      <div class="phone" id="phone" data-look="light">
+        <div class="status"><span>9:41</span><span>5G</span></div>
+        <div class="apps" id="apps"></div>
+        <div class="apps dock" id="dock"></div>
+      </div>
+      <div class="seg" id="looks" role="group" aria-label="Home Screen look">
+        <button id="look-light" data-look="light" aria-pressed="true">Light</button><button id="look-dark" data-look="dark" aria-pressed="false">Dark</button><button id="look-tinted" data-look="tinted" aria-pressed="false">Tinted</button>
+      </div>
+      <p class="sub">Icons are at their real 60pt size. Tinted is a rough copy of what iOS does.</p>
+    </div>
+  </section>
+
+  <section class="places">
+    <div class="place">
+      <div><h2>Browser tab</h2><p class="sub">The tab uses a version redrawn on a 16-pixel grid. The second square shows the full drawing shrunk to the same 16 pixels.</p></div>
+      <div class="strips">
+        <div class="strip"><div class="tab"><i></i>Plates</div><div class="tab on"><img data-art="small" alt="">Chalkbook</div><div class="tab"><i></i>Inbox</div></div>
+        <div class="strip night"><div class="tab"><i></i>Plates</div><div class="tab on"><img data-art="small" alt="">Chalkbook</div><div class="tab"><i></i>Inbox</div></div>
+      </div>
+      <div class="pixels">
+        <figure><canvas width="16" height="16" data-px="small"></canvas><figcaption>Redrawn, enlarged 9×</figcaption></figure>
+        <figure><canvas width="16" height="16" data-px="full"></canvas><figcaption>Shrunk, enlarged 9×</figcaption></figure>
+      </div>
+    </div>
+    <div class="place">
+      <div><h2>Log-in page</h2><p class="sub">The icon with the name beside it, as a logo. Issue #53 doesn't ask for this, so it's only here to judge the mark.</p></div>
+      <div class="login">
+        <div class="lock"><img data-art="full" alt="">Chalkbook</div>
+        <div class="fake">Email<span></span></div><div class="fake">Password<span></span></div><div class="fakebtn">Log in</div>
+      </div>
+    </div>
+    <div class="place">
+      <div><h2>Home Screen crops</h2><p class="sub">iPhone rounds the corners. Android can crop to a circle, so the maskable version keeps the drawing inside the dashed safe zone.</p></div>
+      <div class="crops">
+        <figure><div class="c" style="border-radius:22.5%"><img data-art="full" alt=""></div><figcaption>iPhone</figcaption></figure>
+        <figure><div class="c" style="border-radius:50%"><img data-art="mask" alt=""></div><figcaption>Android circle</figcaption></figure>
+        <figure><div class="c safe"><img data-art="mask" alt=""></div><figcaption>Uncropped</figcaption></figure>
+      </div>
+    </div>
+  </section>
+</div>
+
+<nav class="bar" aria-label="Prototype variants">
+  <span class="name" id="label"></span>
+  <div class="row"><button class="arrow" id="prev" aria-label="Previous variant">‹</button><div class="row" id="picks"></div><button class="arrow" id="next" aria-label="Next variant">›</button></div>
+</nav>
+
+<script>
+const VARIANTS = /*ART*/[];
+const $ = id => document.getElementById(id);
+const app = (name, bg, art) => `<div class="app"><svg viewBox="0 0 60 60" aria-hidden="true"><rect width="60" height="60" fill="${bg}"/>${art}</svg>${name}</div>`;
+const st = (d, c = "#fff", w = 3.5) => `<path d="${d}" fill="none" stroke="${c}" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round"/>`;
+const NEIGHBOURS = [
+  app("Calendar", "#fff", `<text x="30" y="18" text-anchor="middle" font-size="10" font-weight="600" fill="#e5463c" font-family="system-ui">TUE</text><text x="30" y="47" text-anchor="middle" font-size="31" font-weight="300" fill="#111" font-family="system-ui">8</text>`),
+  app("Photos", "#f4efe4", `<circle cx="42" cy="19" r="6" fill="#f0a63a"/><path d="M6 48L23 24L34 39L40 32L54 48Z" fill="#5a9a7a"/>`),
+  app("Camera", "#c9ccd1", `<rect x="11" y="19" width="38" height="26" rx="6" fill="#33373d"/><circle cx="30" cy="32" r="8" fill="#8b929c"/><rect x="23" y="14" width="14" height="8" rx="3" fill="#33373d"/>`),
+  app("Weather", "#3f8fe0", `<circle cx="23" cy="24" r="9" fill="#ffd34d"/><path d="M20 44a8 8 0 0 1 2-15.500a11 11 0 0 1 20 3a6.500 6.500 0 0 1 1 12.500Z" fill="#fff"/>`),
+  app("Clock", "#0c0c0e", `<circle cx="30" cy="30" r="22" fill="#fff"/>${st("M30 16V30L40 36", "#111", 2.5)}`),
+  app("Maps", "#d8ecd0", `<path d="M0 42L60 18V30L0 54Z" fill="#fff"/><path d="M30 46C20 34 18 29 18 25a12 12 0 0 1 24 0c0 4-2 9-12 21Z" fill="#e5463c"/><circle cx="30" cy="25" r="4.500" fill="#fff"/>`),
+  "ME",
+  app("Notes", "#fff", `<rect width="60" height="16" fill="#f6c83c"/>${st("M10 28H50M10 38H50M10 48H36", "#c8ccd2", 2)}`),
+  app("Reminders", "#fff", [17, 30, 43].map((y, i) => `<circle cx="14" cy="${y}" r="4" fill="${["#3c7df0", "#e5463c", "#f0a63a"][i]}"/>${st(`M24 ${y}H50`, "#c8ccd2", 2)}`).join("")),
+  app("Health", "#fff", `<path d="M30 46C12 34 12 17 22 17c4 0 7 3 8 6c1-3 4-6 8-6c10 0 10 17-8 29Z" fill="#f04a72"/>`),
+  app("Podcasts", "#8b4fd9", `<circle cx="30" cy="27" r="5" fill="#fff"/>${st("M30 36V46")}${st("M19 36a14 14 0 1 1 22 0")}`),
+  app("Settings", "#7d838c", `<circle cx="30" cy="30" r="13" fill="none" stroke="#fff" stroke-width="5" stroke-dasharray="5 3.170"/><circle cx="30" cy="30" r="10" fill="none" stroke="#fff" stroke-width="3"/>`),
+];
+const DOCK = [
+  app("", "#34c25a", `<path d="M20 14l6 9-4 5c2 5 5 8 10 10l5-4 9 6c0 5-4 8-8 7C24 44 15 35 13 22c0-4 3-8 7-8Z" fill="#fff"/>`),
+  app("", "#f4f6f8", `<circle cx="30" cy="30" r="20" fill="#2f86e6"/><path d="M40 20L33 33L20 40L27 27Z" fill="#fff"/>`),
+  app("", "#34c25a", `<path d="M30 14c11 0 19 6 19 15s-8 15-19 15c-2 0-4 0-6-1l-8 4 2-8c-4-3-7-6-7-10c0-9 8-15 19-15Z" fill="#fff"/>`),
+  app("", "#f0405a", `<path d="M24 42V19L43 15V38" fill="none" stroke="#fff" stroke-width="4"/><circle cx="20" cy="42" r="5" fill="#fff"/><circle cx="39" cy="38" r="5" fill="#fff"/>`),
+];
+$("apps").innerHTML = NEIGHBOURS.map(a => a === "ME" ? `<div class="app"><img data-art="full" alt="">Chalkbook</div>` : a).join("");
+$("dock").innerHTML = DOCK.join("");
+$("picks").innerHTML = VARIANTS.map((v, i) => `<button class="pick" id="pick-${v.key}" data-i="${i}" aria-label="${v.key}, ${v.name}"><img src="${v.colours[0].full}" alt=""></button>`).join("");
+
+const embedded = window.top !== window;
+const state = { v: 0, c: 0 };
+function readUrl() {
+  const q = new URLSearchParams(location.search), h = location.hash.match(/^#([a-e])([1-9])?$/i) || [];
+  const v = VARIANTS.findIndex(x => x.key === (q.get("variant") || h[1] || "A").toUpperCase());
+  state.v = Math.max(0, v);
+  state.c = Math.min(VARIANTS[state.v].colours.length, Math.max(1, +(q.get("colour") || h[2] || 1))) - 1;
+}
+function writeUrl() {
+  const key = VARIANTS[state.v].key;
+  try { history.replaceState(null, "", embedded ? `#${key.toLowerCase()}${state.c + 1}` : `?variant=${key}&colour=${state.c + 1}`); } catch { }
+}
+async function pixels(canvas, src) {
+  const img = new Image(); img.src = src; await img.decode();
+  if (canvas.dataset.src !== src) return;
+  const x = canvas.getContext("2d"); x.imageSmoothingQuality = "high"; x.clearRect(0, 0, 16, 16); x.drawImage(img, 0, 0, 16, 16);
+}
+function render() {
+  const v = VARIANTS[state.v], c = v.colours[state.c];
+  for (const el of document.querySelectorAll("[data-art]")) el.src = c[el.dataset.art];
+  for (const el of document.querySelectorAll("[data-px]")) { el.dataset.src = c[el.dataset.px]; pixels(el, el.dataset.src); }
+  $("name").textContent = `${v.key}. ${v.name}`; $("line").textContent = v.line; $("why").textContent = v.why; $("watch").textContent = v.watch;
+  $("label").textContent = `${v.key} (${v.name}), ${c.name.toLowerCase()}`;
+  $("colours").innerHTML = v.colours.map((k, i) => `<button class="chip" id="colour-${i}" data-i="${i}" aria-pressed="${i === state.c}"><img src="${k.full}" alt="">${k.name}</button>`).join("");
+  for (const b of $("picks").children) b.setAttribute("aria-pressed", +b.dataset.i === state.v);
+  $("favicon").href = c.small;
+  if (!embedded) $("touch").href = `app-icon/touch/${v.key.toLowerCase()}${state.c + 1}-180.png`;
+}
+const go = (v, c = 0) => { state.v = (v + VARIANTS.length) % VARIANTS.length; state.c = c; writeUrl(); render(); };
+$("prev").onclick = () => go(state.v - 1);
+$("next").onclick = () => go(state.v + 1);
+$("picks").onclick = e => { const b = e.target.closest("button"); if (b) go(+b.dataset.i); };
+$("colours").onclick = e => { const b = e.target.closest("button"); if (b) { go(state.v, +b.dataset.i); $(b.id).focus(); } };
+$("looks").onclick = e => { const b = e.target.closest("button"); if (!b) return; $("phone").dataset.look = b.dataset.look; for (const x of $("looks").children) x.setAttribute("aria-pressed", x === b); };
+addEventListener("keydown", e => { if (e.target.closest?.("input, textarea, [contenteditable]") || e.metaKey || e.ctrlKey || e.altKey) return; if (e.key === "ArrowLeft") go(state.v - 1); if (e.key === "ArrowRight") go(state.v + 1); });
+addEventListener("hashchange", () => { readUrl(); render(); });
+readUrl(); render();
+</script>
