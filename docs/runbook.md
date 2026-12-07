@@ -54,13 +54,14 @@ fly ssh console -C "chalkbook invite create --count 1"
 
 The command prints each code with its `/signup?invite=CODE` path; put `https://chalkbook.fly.dev` in front.
 
-To delete a user:
+To reset a forgotten password, or delete a user:
 
 ```sh
+fly ssh console --pty -C "chalkbook user set-password someone@example.com"
 fly ssh console -C "chalkbook user delete someone@example.com"
 ```
 
-`delete` removes the user and everything they own, and doesn't ask first. **Undo bad data** is the only way back.
+`set-password` asks for the new password twice without showing it, which needs the `--pty`, and logs the user out everywhere. If they were locked out by "Too many attempts", they still have to wait it out (15 minutes at most): the server holds that count in memory. `delete` removes the user and everything they own, and doesn't ask first. **Undo bad data** is the only way back.
 
 `sqlite3` is in the image too, for looking around: `fly ssh console -C "sqlite3 -readonly /data/chalkbook.db '.tables'"`.
 

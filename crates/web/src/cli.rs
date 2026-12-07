@@ -1,5 +1,5 @@
 use std::{
-    io::{self, Write as _},
+    io::{self, IsTerminal as _, Write as _},
     net::SocketAddr,
     path::{Path, PathBuf},
 };
@@ -15,6 +15,8 @@ use domain::{
 use tokio::net::TcpListener;
 use topcoat::asset::AssetBundle;
 
+use crate::auth;
+
 #[derive(Parser)]
 #[command(name = "chalkbook", about = "Chalkbook, a training log")]
 struct Cli {
@@ -28,7 +30,7 @@ enum Command {
     Serve(ServeArgs),
     #[command(subcommand, about = "Invite codes, the only way to sign up")]
     Invite(InviteCommand),
-    #[command(subcommand, about = "Manage users")]
+    #[command(subcommand, about = "Reset a user's password, or delete them")]
     User(UserCommand),
     #[cfg(feature = "test-support")]
     #[command(
@@ -58,6 +60,15 @@ enum InviteCommand {
 
 #[derive(Subcommand)]
 enum UserCommand {
+    #[command(
+        about = "Set a user's password and log them out everywhere. Prompts for the password, or reads a line from stdin when that isn't a terminal"
+    )]
+    SetPassword {
+        #[arg(help = "The email they signed up with")]
+        email: String,
+        #[command(flatten)]
+        database: ExistingDatabase,
+    },
     #[command(about = "Delete a user and everything they own. Doesn't ask first")]
     Delete {
         #[arg(help = "The email they signed up with")]
@@ -182,6 +193,9 @@ pub async fn run() -> anyhow::Result<()> {
         Command::Invite(InviteCommand::Create { count, database }) => {
             create_invites(&database, count).await
         }
+        Command::User(UserCommand::SetPassword { email, database }) => {
+            set_password(&database, &email).await
+        }
         Command::User(UserCommand::Delete { email, database }) => {
             delete_user(&database, &email).await
         }
@@ -194,6 +208,29 @@ pub async fn run() -> anyhow::Result<()> {
         #[cfg(feature = "test-support")]
         Command::Fixtures(FixturesCommand::List) => list_fixtures(),
     }
+}
+
+async fn set_password(database: &ExistingDatabase, email: &str) -> anyhow::Result<()> {
+    let pool = database.open().await?;
+    let (user, email) = find_user(&pool, email).await?;
+    let password = read_new_password(&email)?;
+    if let Some(error) = auth::new_password_error(&password) {
+        anyhow::bail!(error);
+    }
+    let password_hash = auth::hash_password(password)
+        .await
+        .map_err(|error| anyhow::anyhow!("{error}"))?;
+    let mut tx = db::write_tx(&pool).await?;
+    let changed = db::users::set_password(&mut tx, user, &password_hash).await?;
+    anyhow::ensure!(changed, "{email} was deleted in the meantime");
+    db::logins::delete_all(&mut tx, user).await?;
+    tx.commit().await?;
+    pool.close().await;
+    writeln!(
+        io::stdout().lock(),
+        "Changed the password of {email} and logged them out everywhere"
+    )?;
+    Ok(())
 }
 
 async fn delete_user(database: &ExistingDatabase, email: &str) -> anyhow::Result<()> {
@@ -217,6 +254,18 @@ async fn find_user(pool: &db::Pool, email: &str) -> anyhow::Result<(UserId, Emai
         .await?
         .with_context(|| format!("there's no user with the email {email}"))?;
     Ok((found.user, email))
+}
+
+fn read_new_password(email: &Email) -> anyhow::Result<String> {
+    if io::stdin().is_terminal() {
+        let password = rpassword::prompt_password(format!("New password for {email}: "))?;
+        let again = rpassword::prompt_password("Again: ")?;
+        anyhow::ensure!(password == again, "the passwords don't match");
+        return Ok(password);
+    }
+    let mut line = String::new();
+    io::stdin().read_line(&mut line)?;
+    Ok(line.trim_end_matches(['\r', '\n']).to_owned())
 }
 
 async fn create_invites(database: &ExistingDatabase, count: u16) -> anyhow::Result<()> {

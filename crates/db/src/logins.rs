@@ -114,3 +114,13 @@ pub async fn delete_expired(tx: &mut WriteTx, user: UserId, now: Instant) -> Res
     .await?;
     Ok(result.rows_affected())
 }
+
+/// Deletes every Login `user` has: logging them out everywhere. Returns how many
+/// there were.
+pub async fn delete_all(tx: &mut WriteTx, user: UserId) -> Result<u64, Error> {
+    let user = user.get();
+    let result = sqlx::query!("DELETE FROM logins WHERE user_id = ?", user)
+        .execute(tx.conn())
+        .await?;
+    Ok(result.rows_affected())
+}
