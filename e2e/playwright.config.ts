@@ -2,7 +2,8 @@ import { defineConfig, devices } from "@playwright/test";
 
 const TIME_ZONE_AWAY_FROM_UTC = "Pacific/Auckland";
 
-const pinnedContainerBrowser = process.env.CHALKBOOK_VISUAL_WS_ENDPOINT;
+const browserAt = (wsEndpoint: string | undefined) =>
+  wsEndpoint === undefined ? {} : { connectOptions: { wsEndpoint, exposeNetwork: "<loopback>" } };
 
 export default defineConfig({
   testDir: "./tests",
@@ -28,7 +29,10 @@ export default defineConfig({
     {
       name: "functional",
       grepInvert: /@visual/,
-      use: { ...devices["iPhone 15"] },
+      use: {
+        ...devices["iPhone 15"],
+        ...browserAt(process.env.CHALKBOOK_FUNCTIONAL_WS_ENDPOINT),
+      },
     },
     {
       name: "visual",
@@ -36,9 +40,7 @@ export default defineConfig({
       use: {
         ...devices["iPhone 15"],
         colorScheme: "light",
-        ...(pinnedContainerBrowser === undefined
-          ? {}
-          : { connectOptions: { wsEndpoint: pinnedContainerBrowser, exposeNetwork: "<loopback>" } }),
+        ...browserAt(process.env.CHALKBOOK_VISUAL_WS_ENDPOINT),
       },
     },
   ],

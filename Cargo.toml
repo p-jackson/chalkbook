@@ -71,5 +71,9 @@ print_stderr = "deny"
 allow_attributes = "deny"
 allow_attributes_without_reason = "deny"
 
+[profile.dev.package]
+argon2.opt-level = 3
+blake2.opt-level = 3
+
 [profile.release]
 overflow-checks = true

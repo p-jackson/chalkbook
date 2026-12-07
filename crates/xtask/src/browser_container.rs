@@ -35,7 +35,7 @@ impl BrowserContainer {
     pub(crate) fn start(e2e_dir: &Path) -> anyhow::Result<Self> {
         let version = playwright_version(e2e_dir)?;
         let image = format!("mcr.microsoft.com/playwright:v{version}-noble");
-        eprintln!("==> starting the visual tests' browser in {image}");
+        eprintln!("==> starting the pinned container's browser in {image}");
         let output = Command::new("docker")
             .args([
                 "run",

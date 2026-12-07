@@ -15,12 +15,16 @@ concurrency:
 jobs:
   check:
     runs-on: ubuntu-latest
+    env:
+      CARGO_PROFILE_DEV_DEBUG: line-tables-only
     steps:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0
 
       - uses: Swatinem/rust-cache@v2
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
 
       - uses: actions/setup-node@v7
         with:
@@ -35,14 +39,8 @@ jobs:
       - name: Install sqlx-cli
         run: cargo install --locked sqlx-cli@0.9.1 --no-default-features --features sqlite
 
-      - name: Install WebKit and its system dependencies
-        working-directory: e2e
-        run: |
-          npm ci
-          npx playwright install --with-deps webkit
-
       - name: cargo xtask check
-        run: cargo xtask check --allow-comments
+        run: cargo xtask check --allow-comments --functional-in-container
 
       - name: Upload the Playwright report and traces
         if: failure()

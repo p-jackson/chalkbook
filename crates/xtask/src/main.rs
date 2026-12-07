@@ -36,6 +36,12 @@ enum Task {
             help = "List the comments this branch adds instead of failing on them. Only a human passes this."
         )]
         allow_comments: bool,
+        #[arg(
+            long,
+            help = "Run the functional tests' browser in the visual tests' container too, so \
+                    WebKit needn't be installed. For CI (ADR 0005)"
+        )]
+        functional_in_container: bool,
     },
     #[command(about = "Iterate: rustfmt, new comments, clippy, and the e2e type check and eslint")]
     Lint,
@@ -132,6 +138,13 @@ struct Step {
 #[derive(Clone, Copy)]
 struct Options {
     allow_comments: bool,
+    functional_browser: FunctionalBrowser,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum FunctionalBrowser {
+    Native,
+    Container,
 }
 
 const CHECK: [Step; 9] = [
@@ -169,15 +182,25 @@ const CHECK: [Step; 9] = [
     },
     Step {
         name: "Playwright",
-        run: |workspace, _| e2e(workspace, None, false, &[]),
+        run: |workspace, options| e2e(workspace, None, options.functional_browser, false, &[]),
     },
 ];
 
 fn main() -> anyhow::Result<()> {
     let workspace = Workspace::locate()?;
     match Cli::parse().command {
-        Task::Check { allow_comments } => {
-            let options = Options { allow_comments };
+        Task::Check {
+            allow_comments,
+            functional_in_container,
+        } => {
+            let options = Options {
+                allow_comments,
+                functional_browser: if functional_in_container {
+                    FunctionalBrowser::Container
+                } else {
+                    FunctionalBrowser::Native
+                },
+            };
             browser_container::require_docker()?;
             for (index, step) in CHECK.iter().enumerate() {
                 let number = index + 1;
@@ -199,7 +222,13 @@ fn main() -> anyhow::Result<()> {
             project,
             update_snapshots,
             playwright_args,
-        } => e2e(&workspace, project, update_snapshots, &playwright_args),
+        } => e2e(
+            &workspace,
+            project,
+            FunctionalBrowser::Native,
+            update_snapshots,
+            &playwright_args,
+        ),
         Task::Dev { fixture, user } => dev(&workspace, fixture.as_deref(), &user),
         Task::Comments { allow_comments } => new_comments(&workspace, allow_comments),
         Task::Bundle { binary } => bundle_assets(&workspace, &binary),
@@ -372,6 +401,7 @@ fn e2e_lint(workspace: &Workspace) -> anyhow::Result<()> {
 fn e2e(
     workspace: &Workspace,
     project: Option<Project>,
+    functional_browser: FunctionalBrowser,
     update_snapshots: bool,
     playwright_args: &[String],
 ) -> anyhow::Result<()> {
@@ -381,7 +411,9 @@ fn e2e(
     }
     npm_install(workspace)?;
     let chalkbook = build_chalkbook(workspace)?;
-    run(workspace.npx().args(["playwright", "install", "webkit"]))?;
+    if functional_browser == FunctionalBrowser::Native {
+        run(workspace.npx().args(["playwright", "install", "webkit"]))?;
+    }
     let container_kept_until_playwright_exits = if visual {
         Some(browser_container::BrowserContainer::start(
             &workspace.e2e_dir(),
@@ -396,6 +428,9 @@ fn e2e(
         .env("CHALKBOOK_BIN", &chalkbook);
     if let Some(container) = &container_kept_until_playwright_exits {
         command.env("CHALKBOOK_VISUAL_WS_ENDPOINT", &container.endpoint);
+        if functional_browser == FunctionalBrowser::Container {
+            command.env("CHALKBOOK_FUNCTIONAL_WS_ENDPOINT", &container.endpoint);
+        }
     }
     if let Some(project) = project {
         command.args(["--project", project.name()]);
