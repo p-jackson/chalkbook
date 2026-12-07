@@ -16,7 +16,7 @@ const WAKE_ON_SHOW_SCRIPT: &str = r#"(() => {
   window.addEventListener("pageshow", wake);
 })();"#;
 
-/// The document around a page: `<head>` with the viewport, title, font,
+/// The document around a page: `<head>` with the viewport, title, icons, font,
 /// stylesheet, Topcoat's runtime script (ADR 0004), the wake script and a link
 /// to the web app `manifest` if given, and a `<body>` holding `child`.
 #[component]
@@ -32,6 +32,8 @@ pub async fn document(
                 <meta charset="utf-8">
                 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
                 <title>(APP_NAME)</title>
+                <link rel="icon" type="image/png" sizes="32x32" href=(crate::app_icon::FAVICON)>
+                <link rel="apple-touch-icon" href=(crate::app_icon::APPLE_TOUCH_ICON)>
                 if let Some(manifest) = manifest {
                     <link rel="manifest" href=(manifest)>
                 }

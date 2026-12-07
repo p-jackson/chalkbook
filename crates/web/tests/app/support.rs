@@ -39,6 +39,7 @@ pub(crate) struct TestResponse {
     pub(crate) cache_control: Option<String>,
     pub(crate) set_cookies: Vec<String>,
     pub(crate) body: String,
+    pub(crate) bytes: Vec<u8>,
 }
 
 impl TestResponse {
@@ -143,6 +144,7 @@ impl TestApp {
             cache_control,
             set_cookies,
             body: String::from_utf8_lossy(&bytes).into_owned(),
+            bytes: bytes.to_vec(),
         }
     }
 }
