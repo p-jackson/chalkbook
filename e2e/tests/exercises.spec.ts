@@ -33,7 +33,7 @@ test("a new user sees the starter list on Progress", async ({ page, fixture }) =
   await page.getByRole("navigation", { name: "Tabs" }).getByRole("link", { name: "Progress" }).click();
 
   const main = page.getByRole("main");
-  await expect(main.getByRole("listitem")).toHaveCount(1 + 25);
+  await expect(main.getByRole("listitem")).toHaveCount(1 + 32);
   await main.getByRole("link", { name: "Squat", exact: true }).click();
   await expect(page.getByRole("heading", { level: 1, name: "Squat" })).toBeVisible();
   await expect(page.getByText("No Sessions yet")).toBeVisible();
