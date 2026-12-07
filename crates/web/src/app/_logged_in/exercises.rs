@@ -2,7 +2,6 @@ use domain::{
     exercise::{Exercise, ExerciseName},
     kg,
     model::Kg,
-    name::{NAME_MAX_CHARS, NameError},
 };
 use serde::Deserialize;
 use topcoat::{
@@ -23,12 +22,11 @@ use ui::{
     layout::{Gap, stack::stack},
 };
 
-use crate::{app::_logged_in::progress, shell::Parent};
+use crate::{app::_logged_in::progress, name_error, shell::Parent};
 
 pub(crate) mod exercise_id;
 pub(crate) mod new;
 
-const NAME_BLANK: &str = "Enter a name";
 const NAME_ARCHIVED: &str = "That name belongs to an archived Exercise";
 const LOAD_STEP_INVALID: &str = "Enter a number above 0 with at most 2 decimals, or leave it blank";
 
@@ -40,7 +38,7 @@ async fn exercises_live_on_progress(cx: &Cx) -> Result<SeeOther> {
 fn parent(cx: &Cx) -> Parent {
     Parent {
         href: href!(progress::progress_page).resolve(cx),
-        title: "Progress",
+        title: "Progress".to_owned(),
     }
 }
 
@@ -61,12 +59,7 @@ impl SettingsForm {
     }
 
     fn check(&self) -> Result<(ExerciseName, Option<Kg>), Errors> {
-        let name = ExerciseName::parse(&self.name).map_err(|error| match error {
-            NameError::Blank => NAME_BLANK.to_owned(),
-            NameError::TooLong => {
-                format!("Name must be at most {NAME_MAX_CHARS} characters")
-            }
-        });
+        let name = ExerciseName::parse(&self.name).map_err(name_error::text);
         let load_step = if self.load_step.trim().is_empty() {
             Ok(None)
         } else {

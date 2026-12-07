@@ -80,7 +80,7 @@ async fn account_screen(cx: &Cx, password_changed: bool, errors: Errors) -> Resu
     let email = db::users::email(pool(cx), user).await?.unwrap_or_default();
     let parent = Parent {
         href: href!(home).resolve(cx),
-        title: "Today",
+        title: "Today".to_owned(),
     };
     Ok(view! {
         shell(
