@@ -62,6 +62,16 @@ pub async fn credentials(pool: &Pool, email: &Email) -> Result<Option<Credential
     }))
 }
 
+/// Deletes `user` and, by cascade, every row they own. The invite they used
+/// stays used. Returns false if there's no such user.
+pub async fn delete(tx: &mut WriteTx, user: UserId) -> Result<bool, Error> {
+    let user = user.get();
+    let result = sqlx::query!("DELETE FROM users WHERE id = ?", user)
+        .execute(tx.conn())
+        .await?;
+    Ok(result.rows_affected() == 1)
+}
+
 /// The email `user` signed up with.
 pub async fn email(pool: &Pool, user: UserId) -> Result<Option<String>, Error> {
     let user = user.get();

@@ -50,14 +50,8 @@ impl TestDb {
 
 impl TestDb {
     pub(crate) async fn delete_user(&self, user: UserId) {
-        #[expect(
-            clippy::disallowed_methods,
-            reason = "there's no db function for deleting users until #30"
-        )]
-        sqlx::query("DELETE FROM users WHERE id = ?")
-            .bind(user.get())
-            .execute(&self.pool)
-            .await
-            .unwrap();
+        let mut tx = db::write_tx(&self.pool).await.unwrap();
+        assert!(db::users::delete(&mut tx, user).await.unwrap());
+        tx.commit().await.unwrap();
     }
 }

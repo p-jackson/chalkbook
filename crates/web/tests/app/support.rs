@@ -29,7 +29,7 @@ pub(crate) struct TestApp {
     router: Router,
     clock: FrozenClock,
     pub(crate) pool: db::Pool,
-    _dir: TempDir,
+    dir: TempDir,
 }
 
 pub(crate) struct TestResponse {
@@ -75,12 +75,16 @@ impl TestApp {
             router,
             clock,
             pool,
-            _dir: dir,
+            dir,
         }
     }
 
     pub(crate) fn set_now(&self, now: Instant) {
         self.clock.set(now);
+    }
+
+    pub(crate) fn database_path(&self) -> PathBuf {
+        self.dir.path().join("test.db")
     }
 
     pub(crate) async fn load(&self, fixture: &str, user: &str) -> fixtures::Handle {
