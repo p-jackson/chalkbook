@@ -62,6 +62,15 @@ pub async fn credentials(pool: &Pool, email: &Email) -> Result<Option<Credential
     }))
 }
 
+/// The Argon2id PHC string of `user`'s password, for checking it again before
+/// changing it.
+pub async fn password_hash(pool: &Pool, user: UserId) -> Result<Option<String>, Error> {
+    let user = user.get();
+    sqlx::query_scalar!("SELECT password_hash FROM users WHERE id = ?", user)
+        .fetch_optional(pool)
+        .await
+}
+
 /// Replaces `user`'s password with an Argon2id `password_hash`. Their Logins
 /// stay: the caller deletes them in the same transaction. Returns false if
 /// there's no such user.

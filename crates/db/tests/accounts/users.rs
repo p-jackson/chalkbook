@@ -160,6 +160,30 @@ async fn a_missing_users_password_cant_be_set() {
 }
 
 #[tokio::test]
+async fn each_user_has_their_own_password_hash() {
+    let db = TestDb::new().await;
+    let me = db.user("me@example.com").await;
+    let you = db.user("you@example.com").await;
+    let mut tx = db::write_tx(&db.pool).await.unwrap();
+    users::set_password(&mut tx, me, NEW_PASSWORD_HASH)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+
+    for (user, expected) in [(me, NEW_PASSWORD_HASH), (you, WELL_FORMED_PASSWORD_HASH)] {
+        assert_eq!(
+            users::password_hash(&db.pool, user)
+                .await
+                .unwrap()
+                .as_deref(),
+            Some(expected)
+        );
+    }
+    db.delete_user(me).await;
+    assert_eq!(users::password_hash(&db.pool, me).await.unwrap(), None);
+}
+
+#[tokio::test]
 async fn a_missing_user_cant_be_deleted() {
     let db = TestDb::new().await;
     let gone = db.user("me@example.com").await;
