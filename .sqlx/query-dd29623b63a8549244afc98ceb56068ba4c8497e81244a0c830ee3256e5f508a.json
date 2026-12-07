@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE exercises SET archived_at = NULL WHERE user_id = ? AND id = ?",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": []
+  },
+  "hash": "dd29623b63a8549244afc98ceb56068ba4c8497e81244a0c830ee3256e5f508a"
+}

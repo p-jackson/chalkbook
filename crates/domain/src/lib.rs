@@ -3,10 +3,15 @@ pub mod account;
 /// The injected source of the current time. Nothing else may read the wall
 /// clock, so tests and fixtures can freeze it.
 pub mod clock;
+/// Exercises: the named movements in each user's own list, and the starter list
+/// a new user gets.
+pub mod exercise;
 /// Invite codes, the only way to sign up. Each is 8 characters of Crockford
 /// base32, single-use, and lasts [`invite::INVITE_LIFETIME`]. Only a code's
 /// SHA-256 [`invite::CodeHash`] is stored.
 pub mod invite;
+/// Reading a weight typed in kg. Showing one is [`model::Kg`]'s `Display`.
+pub mod kg;
 /// Logins: the record of a signed-in browser, never called a session. A Login
 /// lives [`login::LOGIN_LIFETIME`] from when it was last extended, and is
 /// extended at most once every [`login::EXTEND_EVERY`] while it's used. Both

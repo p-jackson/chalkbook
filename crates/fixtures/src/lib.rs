@@ -3,8 +3,9 @@ use std::{collections::BTreeMap, fmt};
 use domain::{
     account::Email,
     clock,
+    exercise::ExerciseName,
     invite::{INVITE_LIFETIME, InviteCode},
-    model::{Instant, UserId},
+    model::{ExerciseId, Instant, Kg, UserId},
 };
 use serde::Serialize;
 
@@ -36,6 +37,14 @@ pub enum InviteState {
     Expired,
 }
 
+/// Whether an Exercise in a fixture is in the user's list.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ExerciseState {
+    Active,
+    /// Archived at [`Fixture::at`]'s "now".
+    Archived,
+}
+
 /// A state to load: a user, and things around them.
 ///
 /// A fixture describes a state relative to a fixed "now" and loads it under a
@@ -49,6 +58,7 @@ pub struct Fixture {
     now: Instant,
     user: Option<String>,
     invites: Vec<(String, InviteState)>,
+    exercises: Vec<(String, Option<Kg>, ExerciseState)>,
 }
 
 impl Fixture {
@@ -58,6 +68,7 @@ impl Fixture {
             now,
             user: None,
             invites: Vec::new(),
+            exercises: Vec::new(),
         }
     }
 
@@ -73,6 +84,13 @@ impl Fixture {
     #[must_use]
     pub fn invite(mut self, label: &str, state: InviteState) -> Self {
         self.invites.push((label.to_owned(), state));
+        self
+    }
+
+    /// An Exercise of the user's, whose id the handle lists under `name`.
+    #[must_use]
+    pub fn exercise(mut self, name: &str, load_step: Option<Kg>, state: ExerciseState) -> Self {
+        self.exercises.push((name.to_owned(), load_step, state));
         self
     }
 
@@ -101,6 +119,14 @@ impl Fixture {
             }
             invites.insert(label, code.to_string());
         }
+        let mut exercises = BTreeMap::new();
+        for (name, load_step, state) in self.exercises {
+            let id = create_exercise(&mut tx, user, &name, load_step).await?;
+            if state == ExerciseState::Archived {
+                db::exercises::archive(&mut tx, user, id, self.now).await?;
+            }
+            exercises.insert(name, id.get());
+        }
         tx.commit().await?;
 
         Ok(Handle {
@@ -111,6 +137,7 @@ impl Fixture {
                 password: PASSWORD,
             },
             invites,
+            exercises,
         })
     }
 }
@@ -133,6 +160,9 @@ pub struct Handle {
     /// Invite codes by the label they were given.
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub invites: BTreeMap<String, String>,
+    /// Exercise ids by name.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub exercises: BTreeMap<String, i64>,
 }
 
 impl Handle {
@@ -177,6 +207,19 @@ pub const ALL: &[Named] = &[
                 .invite("expired", InviteState::Expired)
         },
     },
+    Named {
+        name: "exercises",
+        description: "a user with the Exercises Bench Press (Load Step 1.25), Pull-Up (no Load Step) and Squat (1.25), and Good Morning archived",
+        build: |now, user| {
+            let barbell = Kg::from_grams(1_250);
+            Fixture::at(now)
+                .user(user)
+                .exercise("Bench Press", barbell, ExerciseState::Active)
+                .exercise("Pull-Up", None, ExerciseState::Active)
+                .exercise("Squat", barbell, ExerciseState::Active)
+                .exercise("Good Morning", barbell, ExerciseState::Archived)
+        },
+    },
 ];
 
 /// The named fixture called `name`.
@@ -193,6 +236,8 @@ pub enum Error {
     InvalidUserName(String),
     /// A user with that name was already loaded into this database.
     UserExists(String),
+    /// The Exercise's name is blank, too long, or in the fixture twice.
+    InvalidExerciseName(String),
     Random(getrandom::Error),
     Db(db::Error),
 }
@@ -213,6 +258,10 @@ impl fmt::Display for Error {
                     "a user named `{name}` is already in this database: pick another name"
                 )
             }
+            Self::InvalidExerciseName(name) => write!(
+                f,
+                "`{name}` can't be an Exercise's name: it's blank, too long or already used"
+            ),
             Self::Random(error) => write!(f, "couldn't generate an invite code: {error}"),
             Self::Db(error) => write!(f, "database error: {error}"),
         }
@@ -224,7 +273,10 @@ impl std::error::Error for Error {
         match self {
             Self::Db(error) => Some(error),
             Self::Random(error) => Some(error),
-            Self::NoUser | Self::InvalidUserName(_) | Self::UserExists(_) => None,
+            Self::NoUser
+            | Self::InvalidUserName(_)
+            | Self::UserExists(_)
+            | Self::InvalidExerciseName(_) => None,
         }
     }
 }
@@ -243,6 +295,20 @@ async fn create_invite(
     let expires_at = clock::after(created_at, INVITE_LIFETIME);
     let id = db::invites::create(tx, &code.hash(), created_at, expires_at).await?;
     Ok((id, code))
+}
+
+async fn create_exercise(
+    tx: &mut db::WriteTx,
+    user: UserId,
+    name: &str,
+    load_step: Option<Kg>,
+) -> Result<ExerciseId, Error> {
+    let invalid = || Error::InvalidExerciseName(name.to_owned());
+    let parsed = ExerciseName::parse(name).map_err(|_| invalid())?;
+    match db::exercises::create(tx, user, &parsed, load_step).await? {
+        db::exercises::NewExercise::Created(id) => Ok(id),
+        db::exercises::NewExercise::NameTaken(_) => Err(invalid()),
+    }
 }
 
 fn random_code() -> Result<InviteCode, Error> {

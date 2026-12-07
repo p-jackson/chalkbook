@@ -4,7 +4,7 @@
 )]
 
 use domain::{account::Email, invite::InviteCode};
-use fixtures::{ALL, Error, Fixture, NOW, PASSWORD, PASSWORD_HASH};
+use fixtures::{ALL, Error, ExerciseState, Fixture, NOW, PASSWORD, PASSWORD_HASH};
 use tempfile::TempDir;
 
 async fn database() -> (TempDir, db::Pool) {
@@ -61,6 +61,45 @@ async fn the_invites_fixture_has_one_invite_in_each_state() {
             .await
             .unwrap();
         assert_eq!(found.is_some(), usable, "{label}");
+    }
+}
+
+#[tokio::test]
+async fn the_exercises_fixture_lists_active_and_archived_exercises_by_name() {
+    let (_dir, pool) = database().await;
+
+    let handle = (fixtures::find("exercises").unwrap().build)(NOW, "alice")
+        .load(&pool)
+        .await
+        .unwrap();
+
+    let user = handle.user_id();
+    let active = db::exercises::active(&pool, user).await.unwrap();
+    let archived = db::exercises::archived(&pool, user).await.unwrap();
+    assert_eq!(active.len(), 3);
+    assert_eq!(archived.len(), 1);
+    for exercise in active.iter().chain(&archived) {
+        assert_eq!(handle.exercises[&exercise.name], exercise.id.get());
+    }
+}
+
+#[tokio::test]
+async fn exercise_names_that_are_blank_or_repeated_are_refused() {
+    let (_dir, pool) = database().await;
+
+    for names in [["Squat", " "], ["Squat", "squat"]] {
+        let fixture = names
+            .into_iter()
+            .fold(Fixture::at(NOW).user("alice"), |fixture, name| {
+                fixture.exercise(name, None, ExerciseState::Active)
+            });
+
+        let result = fixture.load(&pool).await;
+
+        assert!(
+            matches!(result, Err(Error::InvalidExerciseName(_))),
+            "{names:?}"
+        );
     }
 }
 
