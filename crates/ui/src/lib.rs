@@ -6,6 +6,10 @@
 
 use domain as _;
 
+/// The app's icon: five chalk tally marks that are also a loaded barbell, from
+/// App icon for the Home Screen and browser tab (#53). The PNGs are exported
+/// from the drawing on the `prototype/app-icon` branch.
+pub mod app_icon;
 /// App composites built from the components: what `web`'s pages are made of.
 pub mod blocks;
 /// Topcoat UI components, copied in with `topcoat ui add` and edited to suit.

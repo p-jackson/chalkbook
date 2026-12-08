@@ -104,7 +104,7 @@ This builds with `test-support`, loads the named fixture into a fresh database i
 |---|---|
 | `crates/domain` | Value types (`domain::model`) and computations as free functions. Pure. |
 | `crates/db` | Migrations and every sqlx query, grouped by aggregate and scoped by user. |
-| `crates/ui` | Every component and all styling: the Tailwind theme, the self-hosted font, the document shell, the layout primitives and each component's named examples. |
+| `crates/ui` | Every component and all styling: the Tailwind theme, the self-hosted font, the app icon, the document shell, the layout primitives and each component's named examples. |
 | `crates/web` | Pages, routes, shards, procedures, auth, `/_playground` (with `test-support`), and the `chalkbook` binary. No styling. |
 | `crates/fixtures` | Named seed states shared by Rust tests, Playwright and agents: `chalkbook fixtures load <name> --db <file> --user <name>` prints a handle as JSON. |
 | `crates/boundaries` | A `syn` test enforcing the rules the compiler can't check. |
