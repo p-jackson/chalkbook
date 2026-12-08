@@ -82,7 +82,7 @@ mod tests {
 
     #[test]
     fn every_layout_primitive_has_an_example() {
-        for component in ["screen", "stack", "row", "section"] {
+        for component in ["screen", "stack", "row", "columns", "section"] {
             assert!(
                 all().any(|example| example.component == component),
                 "{component} has no example"
