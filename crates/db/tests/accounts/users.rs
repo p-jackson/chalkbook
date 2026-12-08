@@ -1,6 +1,13 @@
 use crate::support::{NOW, TestDb, WELL_FORMED_PASSWORD_HASH};
-use db::users::{self, Credentials, NewUser};
-use domain::{account::Email, exercise::ExerciseName, login::TokenHash, model::UserId};
+use db::{
+    exercises::NewExercise,
+    users::{self, Credentials, NewUser},
+    workouts::NewWorkout,
+};
+use domain::{
+    account::Email, exercise::ExerciseName, login::TokenHash, model::UserId, planned_set::Targets,
+    workout::WorkoutName,
+};
 
 const NEW_PASSWORD_HASH: &str = "$argon2id$v=19$m=8,t=1,p=1$bmV3c2FsdA$bmV3aGFzaG5ld2hhc2g";
 
@@ -227,7 +234,18 @@ async fn own_a_row_in_every_table(db: &TestDb, user: UserId, seed: u8) {
         .await
         .unwrap();
     let squat = ExerciseName::parse("Squat").unwrap();
-    db::exercises::create(&mut tx, user, &squat, None)
+    let NewExercise::Created(squat) = db::exercises::create(&mut tx, user, &squat, None)
+        .await
+        .unwrap()
+    else {
+        panic!("Squat is taken");
+    };
+    let day_1 = WorkoutName::parse("Day 1").unwrap();
+    let NewWorkout::Created(day_1) = db::workouts::create(&mut tx, user, &day_1).await.unwrap()
+    else {
+        panic!("Day 1 is taken");
+    };
+    db::planned_exercises::add(&mut tx, user, day_1, squat, &[Targets::EMPTY])
         .await
         .unwrap();
     tx.commit().await.unwrap();

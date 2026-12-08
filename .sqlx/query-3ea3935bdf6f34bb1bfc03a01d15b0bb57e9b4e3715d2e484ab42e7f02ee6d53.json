@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "DELETE FROM planned_sets WHERE user_id = ? AND id = ?",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": []
+  },
+  "hash": "3ea3935bdf6f34bb1bfc03a01d15b0bb57e9b4e3715d2e484ab42e7f02ee6d53"
+}

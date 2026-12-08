@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO planned_exercises (user_id, workout_id, exercise_id, position)\n        SELECT old.user_id, old.workout_id, exercises.id, -old.position\n        FROM planned_exercises AS old JOIN exercises ON exercises.user_id = old.user_id\n        WHERE old.user_id = ? AND old.id = ? AND exercises.id = ?\n            AND exercises.archived_at IS NULL\n        RETURNING id AS \"id!: i64\"",
+  "describe": {
+    "columns": [
+      {
+        "name": "id!: i64",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "planned_exercises",
+            "name": "id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "c9d04a9c179d7f7bcdc1ffa7697f4bef1ea9a6663f4f83cba312881ce91bd7fd"
+}

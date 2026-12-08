@@ -1,11 +1,13 @@
-use std::{collections::BTreeMap, fmt};
+use std::{collections::BTreeMap, fmt, num::NonZeroU8};
 
 use domain::{
     account::Email,
     clock,
     exercise::ExerciseName,
     invite::{INVITE_LIFETIME, InviteCode},
-    model::{ExerciseId, Instant, Kg, UserId},
+    model::{ExerciseId, Instant, Kg, Rpe, UserId, WorkoutId},
+    planned_set::{RepRange, Targets},
+    workout::WorkoutName,
 };
 use serde::Serialize;
 
@@ -45,6 +47,16 @@ pub enum ExerciseState {
     Archived,
 }
 
+/// The sets planned for one Exercise of a fixture's Workout, by its name.
+pub type PlannedFor = (&'static str, Vec<Targets>);
+
+#[derive(Clone, Debug)]
+struct WorkoutState {
+    name: String,
+    next: Option<String>,
+    planned: Vec<PlannedFor>,
+}
+
 /// A state to load: a user, and things around them.
 ///
 /// A fixture describes a state relative to a fixed "now" and loads it under a
@@ -59,6 +71,7 @@ pub struct Fixture {
     user: Option<String>,
     invites: Vec<(String, InviteState)>,
     exercises: Vec<(String, Option<Kg>, ExerciseState)>,
+    workouts: Vec<WorkoutState>,
 }
 
 impl Fixture {
@@ -69,6 +82,7 @@ impl Fixture {
             user: None,
             invites: Vec::new(),
             exercises: Vec::new(),
+            workouts: Vec::new(),
         }
     }
 
@@ -91,6 +105,18 @@ impl Fixture {
     #[must_use]
     pub fn exercise(mut self, name: &str, load_step: Option<Kg>, state: ExerciseState) -> Self {
         self.exercises.push((name.to_owned(), load_step, state));
+        self
+    }
+
+    /// A Workout of the user's, whose id the handle lists under `name`. It plans
+    /// Exercises the fixture has, and `next` names one of its Workouts.
+    #[must_use]
+    pub fn workout(mut self, name: &str, next: Option<&str>, planned: Vec<PlannedFor>) -> Self {
+        self.workouts.push(WorkoutState {
+            name: name.to_owned(),
+            next: next.map(str::to_owned),
+            planned,
+        });
         self
     }
 
@@ -127,6 +153,7 @@ impl Fixture {
             }
             exercises.insert(name, id.get());
         }
+        let workouts = create_workouts(&mut tx, user, &self.workouts, &exercises).await?;
         tx.commit().await?;
 
         Ok(Handle {
@@ -138,6 +165,7 @@ impl Fixture {
             },
             invites,
             exercises,
+            workouts,
         })
     }
 }
@@ -163,6 +191,9 @@ pub struct Handle {
     /// Exercise ids by name.
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub exercises: BTreeMap<String, i64>,
+    /// Workout ids by name.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub workouts: BTreeMap<String, i64>,
 }
 
 impl Handle {
@@ -220,7 +251,72 @@ pub const ALL: &[Named] = &[
                 .exercise("Good Morning", barbell, ExerciseState::Archived)
         },
     },
+    Named {
+        name: "workouts",
+        description: "a user with the Workouts Powerlifting Day 1 and Day 2, each followed by the other, and Arms, which repeats; between them they plan every Set Type. Dip is in no Workout, and Good Morning is archived",
+        build: workouts,
+    },
 ];
+
+fn workouts(now: Instant, user: &str) -> Fixture {
+    let barbell = Kg::from_grams(1_250);
+    let top_set = |from, to| Targets::Straight {
+        reps: reps(from, to),
+        rpe: Rpe::from_tenths(80),
+    };
+    let backoff = Targets::Backoff {
+        reps: reps(4, 6),
+        rpe: Rpe::from_tenths(80),
+        percent: NonZeroU8::new(85),
+    };
+    let myo_rep = Targets::MyoRep {
+        reps: reps(12, 15),
+        rpe: Rpe::from_tenths(90),
+        mini_reps: NonZeroU8::new(5),
+        mini_count: NonZeroU8::new(4),
+    };
+    let to_failure = Targets::ToFailure { reps: reps(10, 15) };
+    Fixture::at(now)
+        .user(user)
+        .exercise("Bench Press", barbell, ExerciseState::Active)
+        .exercise("Deadlift", barbell, ExerciseState::Active)
+        .exercise("Dip", None, ExerciseState::Active)
+        .exercise(
+            "Dumbbell Curl",
+            Kg::from_grams(2_000),
+            ExerciseState::Active,
+        )
+        .exercise("Lat Pulldown", Kg::from_grams(5_000), ExerciseState::Active)
+        .exercise("Leg Curl", Kg::from_grams(5_000), ExerciseState::Active)
+        .exercise("Squat", barbell, ExerciseState::Active)
+        .exercise("Good Morning", barbell, ExerciseState::Archived)
+        .workout(
+            "Powerlifting Day 1",
+            Some("Powerlifting Day 2"),
+            vec![
+                ("Squat", vec![top_set(1, 3), backoff, backoff, backoff]),
+                ("Bench Press", vec![top_set(3, 5); 3]),
+                ("Lat Pulldown", vec![myo_rep]),
+            ],
+        )
+        .workout(
+            "Powerlifting Day 2",
+            Some("Powerlifting Day 1"),
+            vec![
+                ("Deadlift", vec![top_set(2, 4), backoff, backoff]),
+                ("Leg Curl", vec![to_failure; 2]),
+            ],
+        )
+        .workout(
+            "Arms",
+            Some("Arms"),
+            vec![("Dumbbell Curl", vec![top_set(8, 12); 2])],
+        )
+}
+
+fn reps(from: u8, to: u8) -> RepRange {
+    RepRange::new(NonZeroU8::new(from), NonZeroU8::new(to)).unwrap_or(RepRange::ANY)
+}
 
 /// The named fixture called `name`.
 pub fn find(name: &str) -> Option<&'static Named> {
@@ -238,6 +334,11 @@ pub enum Error {
     UserExists(String),
     /// The Exercise's name is blank, too long, or in the fixture twice.
     InvalidExerciseName(String),
+    /// The Workout's name is blank, too long, or in the fixture twice.
+    InvalidWorkoutName(String),
+    /// A Workout plans an Exercise, or is followed by a Workout, that isn't in
+    /// the fixture or is archived.
+    Missing(String),
     Random(getrandom::Error),
     Db(db::Error),
 }
@@ -262,6 +363,14 @@ impl fmt::Display for Error {
                 f,
                 "`{name}` can't be an Exercise's name: it's blank, too long or already used"
             ),
+            Self::InvalidWorkoutName(name) => write!(
+                f,
+                "`{name}` can't be a Workout's name: it's blank, too long or already used"
+            ),
+            Self::Missing(name) => write!(
+                f,
+                "a Workout refers to `{name}`, which the fixture can't use"
+            ),
             Self::Random(error) => write!(f, "couldn't generate an invite code: {error}"),
             Self::Db(error) => write!(f, "database error: {error}"),
         }
@@ -276,7 +385,9 @@ impl std::error::Error for Error {
             Self::NoUser
             | Self::InvalidUserName(_)
             | Self::UserExists(_)
-            | Self::InvalidExerciseName(_) => None,
+            | Self::InvalidExerciseName(_)
+            | Self::InvalidWorkoutName(_)
+            | Self::Missing(_) => None,
         }
     }
 }
@@ -309,6 +420,41 @@ async fn create_exercise(
         db::exercises::NewExercise::Created(id) => Ok(id),
         db::exercises::NewExercise::NameTaken(_) => Err(invalid()),
     }
+}
+
+async fn create_workouts(
+    tx: &mut db::WriteTx,
+    user: UserId,
+    states: &[WorkoutState],
+    exercises: &BTreeMap<String, i64>,
+) -> Result<BTreeMap<String, i64>, Error> {
+    let mut workouts = BTreeMap::new();
+    for state in states {
+        let invalid = || Error::InvalidWorkoutName(state.name.clone());
+        let name = WorkoutName::parse(&state.name).map_err(|_| invalid())?;
+        let id = match db::workouts::create(tx, user, &name).await? {
+            db::workouts::NewWorkout::Created(id) => id,
+            db::workouts::NewWorkout::NameTaken(_) => return Err(invalid()),
+        };
+        for (exercise, sets) in &state.planned {
+            let missing = || Error::Missing((*exercise).to_owned());
+            let exercise = ExerciseId::new(*exercises.get(*exercise).ok_or_else(missing)?);
+            db::planned_exercises::add(tx, user, id, exercise, sets)
+                .await?
+                .ok_or_else(missing)?;
+        }
+        workouts.insert(state.name.clone(), id.get());
+    }
+    for state in states {
+        if let Some(next) = &state.next {
+            let find = |name: &String| {
+                let id = workouts.get(name).copied().map(WorkoutId::new);
+                id.ok_or_else(|| Error::Missing(name.clone()))
+            };
+            db::workouts::set_next(tx, user, find(&state.name)?, Some(find(next)?)).await?;
+        }
+    }
+    Ok(workouts)
 }
 
 fn random_code() -> Result<InviteCode, Error> {

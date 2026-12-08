@@ -178,19 +178,25 @@ pub async fn remove(
     Ok(if done { removed } else { Removed::NotFound })
 }
 
-/// Whether anything refers to the Exercise, so it can't be deleted. Nothing can
-/// yet: Planned Exercises (#32) and Session Exercises (#33) each add themselves
-/// here, and their foreign keys refuse the delete if one is missed.
-#[expect(
-    clippy::unused_async,
-    reason = "there's nothing to query until #32 and #33 add tables that refer to Exercises"
-)]
+/// Whether anything refers to the Exercise, so it can't be deleted: a Planned
+/// Exercise in any of the user's Workouts. Session Exercises (#33) add
+/// themselves here, and their foreign key refuses the delete if they're missed.
 pub async fn is_in_use(
-    _tx: &mut WriteTx,
-    _user: UserId,
-    _exercise: ExerciseId,
+    tx: &mut WriteTx,
+    user: UserId,
+    exercise: ExerciseId,
 ) -> Result<bool, Error> {
-    Ok(false)
+    let user = user.get();
+    let exercise = exercise.get();
+    sqlx::query_scalar!(
+        r#"SELECT EXISTS (
+            SELECT 1 FROM planned_exercises WHERE exercise_id = ? AND user_id = ?
+        ) AS "in_use!: bool""#,
+        exercise,
+        user,
+    )
+    .fetch_one(tx.conn())
+    .await
 }
 
 /// Archives an Exercise as of `now`. An archived one keeps its earlier time.

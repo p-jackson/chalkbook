@@ -1,0 +1,38 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT workout_id, position FROM planned_exercises WHERE user_id = ? AND id = ?",
+  "describe": {
+    "columns": [
+      {
+        "name": "workout_id",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "planned_exercises",
+            "name": "workout_id"
+          }
+        }
+      },
+      {
+        "name": "position",
+        "ordinal": 1,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "planned_exercises",
+            "name": "position"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": [
+      false,
+      false
+    ]
+  },
+  "hash": "0bd4146ae1e4b8fb8f7955d66cb74e56dfb765e9a7d765994b7c53fb8ae48af1"
+}

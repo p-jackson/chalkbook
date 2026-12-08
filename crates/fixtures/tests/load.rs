@@ -3,7 +3,11 @@
     reason = "test helpers outside #[test] fns fail the test by panicking"
 )]
 
-use domain::{account::Email, invite::InviteCode};
+use domain::{
+    account::Email,
+    invite::InviteCode,
+    model::{SetType, WorkoutId},
+};
 use fixtures::{ALL, Error, ExerciseState, Fixture, NOW, PASSWORD, PASSWORD_HASH};
 use tempfile::TempDir;
 
@@ -81,6 +85,55 @@ async fn the_exercises_fixture_lists_active_and_archived_exercises_by_name() {
     for exercise in active.iter().chain(&archived) {
         assert_eq!(handle.exercises[&exercise.name], exercise.id.get());
     }
+}
+
+#[tokio::test]
+async fn the_workouts_fixture_plans_every_set_type() {
+    let (_dir, pool) = database().await;
+
+    let handle = (fixtures::find("workouts").unwrap().build)(NOW, "alice")
+        .load(&pool)
+        .await
+        .unwrap();
+
+    let mut planned = Vec::new();
+    for id in handle.workouts.values() {
+        let plan = db::workouts::plan(&pool, handle.user_id(), WorkoutId::new(*id))
+            .await
+            .unwrap()
+            .unwrap();
+        assert!(plan.workout.next.is_some(), "{}", plan.workout.name);
+        for exercise in plan.exercises {
+            planned.extend(exercise.sets.iter().map(|set| set.targets.set_type()));
+        }
+    }
+    for set_type in SetType::ALL {
+        assert!(planned.contains(&set_type), "{set_type:?}");
+    }
+}
+
+#[tokio::test]
+async fn workouts_can_only_refer_to_what_the_fixture_has() {
+    let (_dir, pool) = database().await;
+    let unknown_exercise =
+        Fixture::at(NOW)
+            .user("alice")
+            .workout("Day 1", None, vec![("Squat", Vec::new())]);
+    let unknown_next = Fixture::at(NOW)
+        .user("alice")
+        .workout("Day 1", Some("Day 2"), Vec::new());
+    let repeated = Fixture::at(NOW)
+        .user("alice")
+        .workout("Day 1", None, Vec::new())
+        .workout("day 1", None, Vec::new());
+
+    assert!(
+        matches!(unknown_exercise.load(&pool).await, Err(Error::Missing(name)) if name == "Squat")
+    );
+    assert!(matches!(unknown_next.load(&pool).await, Err(Error::Missing(name)) if name == "Day 2"));
+    assert!(
+        matches!(repeated.load(&pool).await, Err(Error::InvalidWorkoutName(name)) if name == "day 1")
+    );
 }
 
 #[tokio::test]

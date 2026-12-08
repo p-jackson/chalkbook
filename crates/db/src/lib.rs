@@ -23,8 +23,15 @@ pub mod invites;
 /// Logins: one per signed-in browser, looked up by the SHA-256 of the token in
 /// its cookie. Expiry and extension times come from the caller's `Clock`.
 pub mod logins;
+/// Planned Exercises: the ordered exercises of a Workout.
+pub mod planned_exercises;
+/// Planned Sets: the ordered sets of a Planned Exercise.
+pub mod planned_sets;
 /// Users: the owner of every other row, created at sign-up and by fixtures.
 pub mod users;
+/// Workouts: each user's own plans, names unique per user ignoring (ASCII) case
+/// and including archived ones.
+pub mod workouts;
 
 /// The connection pool, shared by every request.
 pub type Pool = sqlx::SqlitePool;
@@ -157,4 +164,11 @@ impl WriteTx {
 /// paths use the pool or a plain `begin`.
 pub async fn write_tx(pool: &Pool) -> Result<WriteTx, Error> {
     pool.begin_with("BEGIN IMMEDIATE").await.map(WriteTx)
+}
+
+fn position_sign(direction: domain::workout::Direction) -> i64 {
+    match direction {
+        domain::workout::Direction::Up => -1,
+        domain::workout::Direction::Down => 1,
+    }
 }
