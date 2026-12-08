@@ -13,6 +13,7 @@ mod logout;
 mod shell;
 mod signup;
 mod support;
+mod workouts;
 
 use support::{TestApp, TestClient, select};
 use topcoat::router::StatusCode;

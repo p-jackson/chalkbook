@@ -12,8 +12,10 @@ use topcoat::{
 mod app;
 mod auth;
 pub mod cli;
+mod exercise_picker;
 #[cfg(feature = "test-support")]
 mod move_clock;
+mod name_error;
 #[cfg(feature = "test-support")]
 mod playground;
 mod pre_migrate;

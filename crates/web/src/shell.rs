@@ -14,7 +14,7 @@ use crate::{
 
 pub(crate) struct Parent {
     pub(crate) href: String,
-    pub(crate) title: &'static str,
+    pub(crate) title: String,
 }
 
 #[query_params]

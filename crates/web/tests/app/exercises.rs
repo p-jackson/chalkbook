@@ -316,6 +316,21 @@ async fn removing_an_unused_exercise_deletes_it() {
 }
 
 #[tokio::test]
+async fn removing_an_exercise_a_workout_plans_archives_it() {
+    let app = TestApp::new().await;
+    let alice = app.load("workouts", "alice").await;
+    let client = TestClient::logged_in(&app, &alice).await;
+    let squat = exercise_path(&alice, "Squat");
+
+    let response = client.post_form(&format!("{squat}/remove"), &[]).await;
+
+    assert_eq!(response.status, StatusCode::SEE_OTHER);
+    assert_eq!(client.get(&squat).await.status, StatusCode::OK);
+    let progress = client.get("/progress").await;
+    assert_eq!(labels(&progress, "Archived"), ["Good Morning", "Squat"]);
+}
+
+#[tokio::test]
 async fn another_users_exercise_is_not_found_and_unchanged() {
     let app = TestApp::new().await;
     let alice = app.load("exercises", "alice").await;
