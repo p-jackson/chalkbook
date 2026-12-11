@@ -99,6 +99,13 @@
   padding-left: max(--spacing(4), env(safe-area-inset-left));
 }
 
+@utility sheet-inset {
+  padding-top: --spacing(3);
+  padding-right: max(--spacing(3), env(safe-area-inset-right));
+  padding-bottom: max(--spacing(3), env(safe-area-inset-bottom));
+  padding-left: max(--spacing(3), env(safe-area-inset-left));
+}
+
 @utility shell-inset {
   padding-top: max(--spacing(6), env(safe-area-inset-top));
   padding-right: max(--spacing(4), env(safe-area-inset-right));

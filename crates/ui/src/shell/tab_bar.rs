@@ -8,11 +8,17 @@ use topcoat::{
 use super::{Tab, TabLinks, example_links};
 use crate::examples::Example;
 
-/// A rounded bar of tab links, `current` marked as the page's. It fills the
-/// width it's given; [`app_shell`](super::app_shell::app_shell) floats it at
-/// the bottom of the screen.
+/// A rounded bar of tab links, `current` marked as the page's. While there's an
+/// unfinished Session, `unfinished` puts a dot on Today. It fills the width
+/// it's given; [`app_shell`](super::app_shell::app_shell) floats it at the
+/// bottom of the screen.
 #[component]
-pub async fn tab_bar(cx: &Cx, current: Tab, links: TabLinks) -> Result<impl View> {
+pub async fn tab_bar(
+    cx: &Cx,
+    current: Tab,
+    links: TabLinks,
+    #[default] unfinished: bool,
+) -> Result<impl View> {
     Ok(view! {
         <nav
             aria-label="Tabs"
@@ -33,8 +39,18 @@ pub async fn tab_bar(cx: &Cx, current: Tab, links: TabLinks) -> Result<impl View
                         "text-muted-foreground hover:text-foreground" if tab != current,
                     ))
                 >
-                    icon(data: tab.icon(), attrs: attributes! { class="size-6" })
-                    <span>(tab.label())</span>
+                    <span class="relative">
+                        icon(data: tab.icon(), attrs: attributes! { class="size-6" })
+                        if unfinished && tab == Tab::Today {
+                            <span class="absolute -top-0.5 -right-1 size-2.5 rounded-full border-2 border-card bg-destructive"></span>
+                        }
+                    </span>
+                    <span>
+                        (tab.label())
+                        if unfinished && tab == Tab::Today {
+                            <span class="sr-only">", unfinished Session"</span>
+                        }
+                    </span>
                 </a>
             }
         </nav>
@@ -46,6 +62,14 @@ pub(super) const EXAMPLES: &[Example] = &[
         component: "tab-bar",
         name: "today",
         render: |cx| view! { tab_bar(current: Tab::Today, links: example_links()) }.boxed(),
+    },
+    Example {
+        component: "tab-bar",
+        name: "unfinished-session",
+        render: |cx| {
+            view! { tab_bar(current: Tab::Workouts, links: example_links(), unfinished: true) }
+                .boxed()
+        },
     },
     Example {
         component: "tab-bar",

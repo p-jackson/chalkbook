@@ -6,6 +6,8 @@ pub mod back_button;
 pub mod page_header;
 /// The four tabs, with the current one marked.
 pub mod tab_bar;
+/// The way back to an unfinished Session from anywhere else.
+pub mod unfinished_bar;
 
 use topcoat::icon::IconData;
 
@@ -83,6 +85,16 @@ pub struct AccountLink {
     pub email: String,
 }
 
+/// The user's unfinished Session, shown above the tab bar.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct UnfinishedSession {
+    /// The Session's page.
+    pub href: String,
+    pub name: String,
+    /// How it's going, such as `0:42 · 3/5 sets` or `Not started`.
+    pub progress: String,
+}
+
 fn example_links() -> TabLinks {
     TabLinks {
         today: "#today".to_owned(),
@@ -98,4 +110,5 @@ pub(crate) fn examples() -> impl Iterator<Item = &'static Example> {
         .chain(back_button::EXAMPLES)
         .chain(page_header::EXAMPLES)
         .chain(app_shell::EXAMPLES)
+        .chain(unfinished_bar::EXAMPLES)
 }
