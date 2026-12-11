@@ -1,12 +1,37 @@
 # Chalkbook
 
-A gym training log for the iPhone. It records each Session: the Exercises, the sets with their Load, reps and RPE, and the four set types (Straight, Backoff, Myo-rep, To Failure). It also shows your history while you train (Last Time and Best), so you can decide what to aim for today. Chalkbook doesn't coach: it shows history and does arithmetic, but never suggests progression.
+A gym training log, designed for iPhone.
 
-It's a server-rendered Rust app built on [Topcoat](https://github.com/tokio-rs/topcoat), with SQLite through sqlx, deployed to fly.io. It's for personal and friends-sized use, sign-up is by invite, and Loads are in kg only.
+Between sets you don't want to dig through old notes. Chalkbook puts what you did last time and your best on the screen as you log each set, so you can decide what to aim for today in a glance and get back to lifting.
 
-> **Status:** the skeleton. The workspace, the verification gate and CI are in place. The features are being built in the slices tracked under [Chalkbook v1](https://github.com/p-jackson/chalkbook/issues/23).
+- **Log sets the way you train them.** Load, reps and RPE, across four set types: Straight, Backoff, Myo-rep and To Failure. Mix them in one Exercise.
+- **See your history while you train.** Last Time and Best sit beside every Exercise, and Same as last fills a set in with one tap.
+- **Plan Workouts, or don't.** Build a Workout once and begin Sessions from it, or log an ad hoc Session and save it as a Workout afterwards.
+- **Track progress.** Each Exercise gets its recent Sessions and charts, and Progress shows your weekly Workload.
+- **It doesn't coach.** Chalkbook shows history and does the arithmetic, like the Load for a Backoff Set. It never tells you what to lift next.
 
-## Getting started
+It's built for a small group of friends: sign-up to the hosted version at `chalkbook.fly.dev` is by invite.
+
+> **Status:** in progress. Sign-up, Exercises and the Workout editor work today. Logging Sessions and the rest are being built in the slices tracked under [Chalkbook v1](https://github.com/p-jackson/chalkbook/issues/23).
+
+## Using Chalkbook
+
+1. **Get an invite.** Ask the admin for a sign-up link. It works once, within 14 days.
+2. **Sign up.** Open the link on your iPhone in Safari and choose an email and password.
+3. **Add it to your Home Screen.** In Safari, tap Share (in the ••• menu if you don't see it), then **Add to Home Screen**. Leave **Open as Web App** on and tap **Add**. Chalkbook then opens full screen from its own icon, like an app, and keeps you logged in.
+4. **Find your way around.** The tab bar at the bottom has:
+   - **Today**: the Session you're training now.
+   - **Sessions**: everything you've logged.
+   - **Workouts**: your plans.
+   - **Progress**: your Exercises and how they're going.
+
+Forgot your password? There's no reset email: ask the admin to set a new one.
+
+## Developing
+
+Chalkbook is a server-rendered Rust app built on [Topcoat](https://github.com/tokio-rs/topcoat), with SQLite through sqlx. It runs on one fly.io Machine at `chalkbook.fly.dev`, backed up with Litestream.
+
+Words like Session, Workout and Load mean exactly what [`GLOSSARY.md`](GLOSSARY.md) says, in the code as well as in the UI.
 
 You need:
 
@@ -26,54 +51,27 @@ Then run the gate:
 cargo xtask check
 ```
 
-On first run it installs the npm packages and Playwright's WebKit. If a cargo tool is missing, it stops and prints the command to install it.
+On first run it installs the npm packages and Playwright's WebKit. If a cargo tool is missing, it stops and prints the command to install it. Its rules, such as no new comments, are in [`AGENTS.md`](AGENTS.md).
 
-## The gate
+### Running the app
 
-`cargo xtask check` is the single verification command: work is done when it passes. Its steps run in this order, the first failure stops the run, and none can be skipped:
-
-1. `cargo fmt --check`
-2. new comments: the branch adds none (see below)
-3. clippy, with warnings as errors
-4. `cargo deny check` (advisories, bans, licences, sources)
-5. the production build (`web` without `test-support`)
-6. migrations: none merged into `main` has changed, and `.sqlx/` matches the queries
-7. the Rust tests: domain, db, web in-process, and the `boundaries` rules
-8. `tsc` and eslint in `e2e/`
-9. Playwright: `functional` in native WebKit, and `visual` (the `@visual` screenshot baselines) with its browser in the pinned Playwright container. CI passes `--functional-in-container`, which runs both in the container
-
-It checks that Docker is running before step 1. For quicker loops while you work, use `cargo xtask lint`, `cargo xtask test` and `cargo xtask e2e [--project functional|visual]`. Only `--project functional` works without Docker.
-
-`cargo deny` allows GPLv3-compatible licences, since Chalkbook is GPL-2.0-or-later, so Apache-2.0 is in and GPLv2-only is out. `webpki-roots` (CDLA-Permissive-2.0) is the one exception, for Topcoat's build-time downloader. Every RustSec advisory fails the gate: ignore one in `deny.toml` only with a reason and an issue to revisit it. Topcoat makes breaking changes in minor releases, so `topcoat` and `topcoat-asset` are pinned exactly.
-
-## No comments
-
-Names, types, tests, ADRs, `GLOSSARY.md` and issues carry the explanations, so step 2 fails when the branch adds a comment to Rust, `e2e/` TypeScript, SQL, TOML, CSS or YAML. The one exception is `///` (or `/** */`) on an item a library crate exposes publicly: a `pub` item reachable from its `src/lib.rs` through `pub` modules or `pub use`, and its `pub` fields and variants. Write those as public API docs.
-
-It only looks at lines added since the merge-base with `main`, or with the PR's base branch in CI, so a comment that was approved once stays approved. To approve one, a human passes `cargo xtask check --allow-comments`, which lists the new comments instead of failing, or adds the `allow-comments` label to the PR. Agents never do either.
-
-In CI the step is its own `comments` workflow (`cargo xtask comments`), which reruns whenever a label is added or removed and passes `--allow-comments` while the PR has that label. The `check` workflow always passes `--allow-comments`, so there step 2 only lists the comments; `comments` is the one that fails.
-
-## Visual baselines
-
-Screenshot baselines live in `e2e/tests/__screenshots__/` and are compared with zero pixel tolerance. They only ever come from the Linux container ([ADR 0005](docs/adr/0005-visual-baselines-only-from-the-pinned-container.md)), because WebKit renders text differently on a Mac. When a change is meant to move pixels:
+The quickest way in is `cargo xtask dev`:
 
 ```sh
-cargo xtask e2e --update-snapshots   # regenerate, then review the PNGs in the diff
-cargo xtask pr-shots [--base <branch>]  # before/after pairs for the PR, in target/pr-shots/
+cargo xtask dev --fixture invites
 ```
 
-Every `ui` component's named examples render at `/_playground` in builds with the `test-support` feature, and each one has a baseline.
+This builds with `test-support`, loads the named fixture into a fresh database in `target/dev/` under the user `dev`, and serves it on a free port with a frozen clock. Once it's listening it prints the URL, the user's email and password, and the fixture's handle as JSON on stdout. The JSON also has an unused `invite` code and its `signup` link, which the log on stderr shows too. `chalkbook fixtures list` shows the fixtures; without `--fixture` the database starts with only that invite. You can click through it by hand, or with the Playwright MCP that `.mcp.json` configures (WebKit at iPhone 15).
 
-## Running the app
-
-`chalkbook serve` applies migrations and then serves the app. It reads `HOST` (default `127.0.0.1`), `PORT` (default `3000`) and `DATABASE_PATH` (required). It never creates a missing database unless you pass `--init-db` (or set `CHALKBOOK_INIT_DB=1`), because in production a missing database means the restore from the backup didn't happen. When migrations are pending on a database that has data, it first copies it into `pre-migrate/` next to it, keeping the last 3. The stylesheet is served from an asset bundle next to the binary. `cargo xtask e2e` builds the binary and that bundle, so after it has run:
+To run the binary yourself, `chalkbook serve` applies migrations and then serves the app. It reads `HOST` (default `127.0.0.1`), `PORT` (default `3000`) and `DATABASE_PATH` (required). It never creates a missing database unless you pass `--init-db` (or set `CHALKBOOK_INIT_DB=1`), because in production a missing database means the restore from the backup didn't happen. When migrations are pending on a database that has data, it first copies it into `pre-migrate/` next to it, keeping the last 3. The stylesheet is served from an asset bundle next to the binary. `cargo xtask e2e` builds the binary and that bundle, so after it has run:
 
 ```sh
 DATABASE_PATH=chalkbook.db target/debug/chalkbook serve --init-db
 ```
 
-The `test-support` feature is test and agent tooling, never in the production build: fixtures, the `fixtures` subcommand, `/_playground`, `--frozen-clock`, `POST /_clock` (which moves a frozen clock to `now=<Unix milliseconds>`), the cheapest Argon2 parameters for new password hashes, and a plain `session` cookie in place of `__Host-session` (ADR 0009). Builds read the committed `.sqlx/` metadata (`SQLX_OFFLINE=true` in `.cargo/config.toml`), so they never need a database.
+The `test-support` feature is test and agent tooling, never in the production build: fixtures, the `fixtures` subcommand, `/_playground`, `--frozen-clock`, `POST /_clock` (which moves a frozen clock to `now=<Unix milliseconds>`), the cheapest Argon2 parameters for new password hashes, and a plain `session` cookie in place of `__Host-session` ([ADR 0009](docs/adr/0009-logins-are-our-rows-on-topcoats-session-tokens.md)). Builds read the committed `.sqlx/` metadata (`SQLX_OFFLINE=true` in `.cargo/config.toml`), so they never need a database.
+
+#### Admin commands
 
 Sign-up needs an invite. The admin makes them, and each code works once within 14 days:
 
@@ -88,15 +86,7 @@ DATABASE_PATH=chalkbook.db target/debug/chalkbook user set-password someone@exam
 DATABASE_PATH=chalkbook.db target/debug/chalkbook user delete someone@example.com
 ```
 
-`set-password` prompts for the password and logs the user out everywhere. `delete` removes the user and everything they own, without asking first.
-
-To click through it, by hand or with the Playwright MCP that `.mcp.json` configures (WebKit at iPhone 15):
-
-```sh
-cargo xtask dev --fixture invites
-```
-
-This builds with `test-support`, loads the named fixture into a fresh database in `target/dev/` under the user `dev`, and serves it on a free port with a frozen clock. Once it's listening it prints the URL, the user's email and password, and the fixture's handle as JSON on stdout. The JSON also has an unused `invite` code and its `signup` link, which the log on stderr shows too. `chalkbook fixtures list` shows the fixtures; without `--fixture` the database starts with only that invite.
+`set-password` prompts for the password and logs the user out everywhere. `delete` removes the user and everything they own, without asking first. In production they run over `fly ssh console`: see the [runbook](docs/runbook.md#admin-commands).
 
 ## Layout
 
@@ -117,8 +107,8 @@ This builds with `test-support`, loads the named fixture into a fresh database i
 
 - [`GLOSSARY.md`](GLOSSARY.md): the domain language. Workout, Session, Set and so on mean exactly what it says.
 - [`docs/adr/`](docs/adr/): architecture decisions.
-- [`docs/runbook.md`](docs/runbook.md): running production at `chalkbook.fly.dev`. Every push to `main` that passes the gate deploys, and a weekly workflow restores the backup to prove it works.
-- [`AGENTS.md`](AGENTS.md): instructions for coding agents, including the PR policy.
+- [`docs/runbook.md`](docs/runbook.md): running production at `chalkbook.fly.dev`, including the admin commands. Every push to `main` that passes the gate deploys, and a weekly workflow restores the backup to prove it works.
+- [`AGENTS.md`](AGENTS.md): instructions for coding agents: the gate, the no-comments rule, visual baselines and the PR policy.
 - [`.claude/skills/open-pr`](.claude/skills/open-pr/SKILL.md): how a PR is opened, and [`.github/pull_request_template.md`](.github/pull_request_template.md): what it contains.
 
 ## Licence
