@@ -3,7 +3,7 @@ use topcoat::router::StatusCode;
 use crate::support::{TestApp, TestClient, TestResponse, select};
 
 const TAB_ROOTS: [(&str, &str, &str); 4] = [
-    ("/", "Today", "No Workouts yet"),
+    ("/", "Today", "Start an empty Session"),
     ("/sessions", "Sessions", "No Sessions yet"),
     ("/workouts", "Workouts", "No Workouts yet"),
     ("/progress", "Progress", "No Exercises yet"),
@@ -46,17 +46,18 @@ fn has(response: &TestResponse, selector: &str) -> bool {
 }
 
 #[tokio::test]
-async fn each_tab_root_shows_its_empty_state() {
+async fn each_tab_root_shows_what_it_starts_with() {
     let app = TestApp::new().await;
     let alice = app.load("user", "alice").await;
     let client = TestClient::logged_in(&app, &alice).await;
 
-    for (path, title, empty) in TAB_ROOTS {
+    for (path, title, first) in TAB_ROOTS {
         let response = client.get(path).await;
 
         assert_eq!(response.status, StatusCode::OK, "{path}");
         assert_eq!(response.text("main h1").as_deref(), Some(title), "{path}");
-        assert_eq!(response.text("main h2").as_deref(), Some(empty), "{path}");
+        let main = response.text("main").unwrap_or_default();
+        assert!(main.contains(first), "{path}: {main}");
     }
 }
 

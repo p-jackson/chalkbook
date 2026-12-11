@@ -1,7 +1,7 @@
 import { expect, fontsLoaded, logIn, test } from "../fixtures.ts";
 
 const TABS = [
-  { name: "Today", path: "/", empty: "No Workouts yet" },
+  { name: "Today", path: "/", empty: "Start an empty Session" },
   { name: "Sessions", path: "/sessions", empty: "No Sessions yet" },
   { name: "Workouts", path: "/workouts", empty: "No Workouts yet" },
   { name: "Progress", path: "/progress", empty: "No Exercises yet" },
@@ -16,7 +16,7 @@ test("the tab bar reaches every tab root and marks the current one", async ({ pa
 
     await expect(page).toHaveURL(tab.path);
     await expect(page.getByRole("heading", { level: 1, name: tab.name })).toBeVisible();
-    await expect(page.getByRole("heading", { level: 2, name: tab.empty })).toBeVisible();
+    await expect(page.getByRole("main").getByText(tab.empty, { exact: true })).toBeVisible();
     await expect(tabs.getByRole("link", { name: tab.name })).toHaveAttribute("aria-current", "page");
     await expect(tabs.locator("[aria-current]")).toHaveCount(1);
     await expect(page.getByRole("link", { name: /^Back/ })).toHaveCount(0);

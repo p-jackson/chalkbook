@@ -10,6 +10,7 @@ mod icons;
 mod login;
 mod login_limit;
 mod logout;
+mod sessions;
 mod shell;
 mod signup;
 mod support;
