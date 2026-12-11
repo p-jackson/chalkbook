@@ -295,7 +295,9 @@ pub fn summarize(sets: impl IntoIterator<Item = Targets>) -> Vec<String> {
         .collect()
 }
 
-fn describe_with_type(targets: Targets) -> String {
+/// One set's targets after its Set Type, unless it's Straight: `Backoff 4–6
+/// @8 · 85%`, or just `To Failure`.
+pub fn describe_with_type(targets: Targets) -> String {
     let set_type = targets.set_type();
     match (set_type, describe(targets)) {
         (SetType::Straight, Some(text)) => text,

@@ -16,10 +16,13 @@ use domain::{
     account::Email,
     clock::{Clock, FrozenClock},
     exercise::ExerciseName,
-    model::{ExerciseId, Instant, Kg, LocalDateTime, Rpe, SessionId, SetId, UserId},
+    model::{
+        ExerciseId, Instant, Kg, LocalDateTime, PlannedExerciseId, Rpe, SessionId, SetId, SetType,
+        UserId,
+    },
     planned_set::{RepRange, Targets},
     session::{self as session_rules, AD_HOC_NAME, Done, Log, PURGE_AFTER, Status},
-    workout::Direction,
+    workout::{Direction, WorkoutName},
 };
 use tempfile::TempDir;
 
@@ -132,6 +135,21 @@ impl TestDb {
         let list = sessions::list(&self.pool, user).await.unwrap();
         list.into_iter().map(|found| found.session.id).collect()
     }
+
+    async fn planned(&self, user: UserId, exercise: &str, sets: &[Targets]) -> PlannedExerciseId {
+        let name = WorkoutName::parse(&format!("{exercise} Day")).unwrap();
+        let exercise = self.exercise(user, exercise).await;
+        let workout = match write!(self, db::workouts::create, user, &name) {
+            db::workouts::NewWorkout::Created(id) => id,
+            db::workouts::NewWorkout::NameTaken(holder) => panic!("taken by {holder}"),
+        };
+        write!(
+            self,
+            db::planned_exercises::add,
+            user, workout, exercise, sets
+        )
+        .unwrap()
+    }
 }
 
 fn did(load_kg: i64, reps: u16, rpe: u8) -> Done {
@@ -139,7 +157,20 @@ fn did(load_kg: i64, reps: u16, rpe: u8) -> Done {
         load: Kg::from_grams(load_kg * 1_000),
         reps: Some(reps),
         rpe: Rpe::from_tenths(rpe),
+        ..Done::EMPTY
     }
+}
+
+fn backoff_4_to_6_at_8_by_85() -> Targets {
+    Targets::Backoff {
+        reps: RepRange::new(NonZeroU8::new(4), NonZeroU8::new(6)).unwrap(),
+        rpe: Rpe::from_tenths(80),
+        percent: NonZeroU8::new(85),
+    }
+}
+
+fn of_type(set_type: SetType) -> Targets {
+    domain::planned_set::with_type(Targets::EMPTY, set_type)
 }
 
 fn only_load(load_kg: i64) -> Done {
@@ -277,23 +308,12 @@ async fn an_added_set_copies_the_type_and_targets_of_the_one_before() {
     let db = TestDb::new().await;
     let me = db.user("me@example.com").await;
     let session = db.session(me).await;
-    db.add(me, session, "Squat").await;
-    let exercise = db.log(me, session).await.exercises[0].id;
-    let first = db.set_ids(me, session).await[0];
-    #[expect(
-        clippy::disallowed_methods,
-        reason = "ad hoc Sets have no targets, and only Sessions from Workouts (#36) copy some in"
-    )]
-    sqlx::query(
-        "UPDATE sets SET set_type = 'backoff', target_reps_min = 4, target_reps_max = 6,
-            target_rpe_x10 = 80, target_backoff_pct = 85
-        WHERE id = ?",
-    )
-    .bind(first.get())
-    .execute(&db.pool)
-    .await
-    .unwrap();
-    db.save(me, first, did(100, 5, 80), local(0)).await;
+    let planned = db
+        .planned(me, "Squat", &[backoff_4_to_6_at_8_by_85()])
+        .await;
+    let added = write!(db, session_exercises::add_planned, me, session, planned).unwrap();
+    let exercise = added.session_exercise;
+    db.save(me, added.sets[0], did(100, 5, 80), local(0)).await;
 
     write!(db, sets::add, me, exercise).unwrap();
 
@@ -301,15 +321,142 @@ async fn an_added_set_copies_the_type_and_targets_of_the_one_before() {
     let [_, added] = log.exercises[0].sets.as_slice() else {
         panic!("{log:?}");
     };
+    assert_eq!(added.targets, backoff_4_to_6_at_8_by_85());
+    assert_eq!(added.done, Done::EMPTY);
+}
+
+#[tokio::test]
+async fn a_planned_exercise_is_added_with_a_set_per_planned_set_and_its_targets() {
+    let db = TestDb::new().await;
+    let me = db.user("me@example.com").await;
+    let session = db.session(me).await;
+    db.add(me, session, "Bench Press").await;
+    let top_set = Targets::Straight {
+        reps: RepRange::new(NonZeroU8::new(1), NonZeroU8::new(3)).unwrap(),
+        rpe: Rpe::from_tenths(80),
+    };
+    let plan = [
+        top_set,
+        backoff_4_to_6_at_8_by_85(),
+        of_type(SetType::ToFailure),
+    ];
+    let planned = db.planned(me, "Squat", &plan).await;
+
+    let added = write!(db, session_exercises::add_planned, me, session, planned).unwrap();
+
+    let log = db.log(me, session).await;
+    let [_, squat] = log.exercises.as_slice() else {
+        panic!("{log:?}");
+    };
+    assert_eq!(squat.id, added.session_exercise);
+    assert_eq!(squat.name, "Squat");
+    let ids: Vec<SetId> = squat.sets.iter().map(|set| set.id).collect();
+    assert_eq!(ids, added.sets);
+    let targets: Vec<Targets> = squat.sets.iter().map(|set| set.targets).collect();
+    assert_eq!(targets, plan);
+    assert!(
+        squat
+            .sets
+            .iter()
+            .all(|set| set.done == Done::EMPTY && !set.is_extra)
+    );
+}
+
+#[tokio::test]
+async fn a_set_keeps_only_what_its_set_type_records() {
+    let db = TestDb::new().await;
+    let me = db.user("me@example.com").await;
+    let session = db.session(me).await;
+    let plan = [
+        of_type(SetType::Straight),
+        of_type(SetType::MyoRep),
+        of_type(SetType::ToFailure),
+    ];
+    let planned = db.planned(me, "Lat Pulldown", &plan).await;
+    let added = write!(db, session_exercises::add_planned, me, session, planned).unwrap();
+    let everything = Done {
+        partial_reps: Some(3),
+        mini_sets: vec![4, 4, 3],
+        ..did(60, 12, 90)
+    };
+
+    for set in &added.sets {
+        db.save(me, *set, everything.clone(), local(0)).await;
+    }
+
     assert_eq!(
-        added.targets,
-        Targets::Backoff {
+        db.done(me, session).await,
+        [
+            did(60, 12, 90),
+            Done {
+                mini_sets: vec![4, 4, 3],
+                ..did(60, 12, 90)
+            },
+            Done {
+                partial_reps: Some(3),
+                rpe: None,
+                ..did(60, 12, 90)
+            },
+        ]
+    );
+}
+
+#[tokio::test]
+async fn changing_a_sets_type_keeps_load_reps_rpe_and_drops_the_rest() {
+    let db = TestDb::new().await;
+    let me = db.user("me@example.com").await;
+    let session = db.session(me).await;
+    let planned = db
+        .planned(
+            me,
+            "Squat",
+            &[backoff_4_to_6_at_8_by_85(), of_type(SetType::MyoRep)],
+        )
+        .await;
+    let added = write!(db, session_exercises::add_planned, me, session, planned).unwrap();
+    let [backoff, myo_rep] = added.sets.as_slice() else {
+        panic!("{added:?}");
+    };
+    db.save(me, *backoff, did(120, 5, 80), local(0)).await;
+    let myo_rep_done = Done {
+        mini_sets: vec![4, 3],
+        ..did(60, 12, 90)
+    };
+    db.save(me, *myo_rep, myo_rep_done, local(1)).await;
+    let before = db.log(me, session).await;
+
+    let changed = write!(db, sets::change_type, me, *backoff, SetType::Straight);
+    let failed = write!(db, sets::change_type, me, *myo_rep, SetType::ToFailure);
+
+    assert_eq!(changed, Some(session));
+    assert_eq!(failed, Some(session));
+    let log = db.log(me, session).await;
+    let [straight, to_failure] = log.exercises[0].sets.as_slice() else {
+        panic!("{log:?}");
+    };
+    assert_eq!(
+        straight.targets,
+        Targets::Straight {
             reps: RepRange::new(NonZeroU8::new(4), NonZeroU8::new(6)).unwrap(),
             rpe: Rpe::from_tenths(80),
-            percent: NonZeroU8::new(85),
         }
     );
-    assert_eq!(added.done, Done::EMPTY);
+    assert_eq!(straight.done, did(120, 5, 80));
+    assert_eq!(to_failure.targets, of_type(SetType::ToFailure));
+    assert_eq!(
+        to_failure.done,
+        Done {
+            rpe: None,
+            ..did(60, 12, 0)
+        }
+    );
+    assert_eq!(
+        (straight.logged, to_failure.logged),
+        (
+            before.exercises[0].sets[0].logged,
+            before.exercises[0].sets[1].logged
+        )
+    );
 }
 
 #[tokio::test]
@@ -660,6 +807,15 @@ async fn a_deleted_unfinished_session_and_everything_in_it_is_invisible() {
         write!(db, sets::save, me, set, did(1, 1, 80), local(1)),
         None
     );
+    assert_eq!(
+        write!(db, sets::change_type, me, set, SetType::Backoff),
+        None
+    );
+    let planned = db.planned(me, "Deadlift", &[Targets::EMPTY]).await;
+    assert_eq!(
+        write!(db, session_exercises::add_planned, me, session, planned),
+        None
+    );
 }
 
 #[tokio::test]
@@ -711,6 +867,20 @@ async fn another_user_cant_see_or_change_a_session() {
     assert_eq!(write!(db, sets::add, you, exercise), None);
     assert_eq!(
         write!(db, sets::save, you, set, did(1, 1, 80), local(1)),
+        None
+    );
+    assert_eq!(
+        write!(db, sets::change_type, you, set, SetType::Backoff),
+        None
+    );
+    let my_plan = db.planned(me, "Deadlift", &[Targets::EMPTY]).await;
+    let your_plan = db.planned(you, "Deadlift", &[Targets::EMPTY]).await;
+    assert_eq!(
+        write!(db, session_exercises::add_planned, you, yours, my_plan),
+        None
+    );
+    assert_eq!(
+        write!(db, session_exercises::add_planned, you, mine, your_plan),
         None
     );
     assert!(!write!(db, exercises::is_in_use, you, squat));

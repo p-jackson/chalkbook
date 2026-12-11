@@ -1,0 +1,38 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO sets (\n            user_id, session_exercise_id, position, set_type, is_extra, target_reps_min,\n            target_reps_max, target_rpe_x10, target_backoff_pct, target_mini_reps,\n            target_mini_count\n        )\n        SELECT user_id, ?1, position, set_type, 0, target_reps_min, target_reps_max,\n            target_rpe_x10, target_backoff_pct, target_mini_reps, target_mini_count\n        FROM planned_sets WHERE user_id = ?2 AND planned_exercise_id = ?3\n        RETURNING id AS \"id!: i64\", position",
+  "describe": {
+    "columns": [
+      {
+        "name": "id!: i64",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "sets",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "name": "position",
+        "ordinal": 1,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "sets",
+            "name": "position"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": [
+      null,
+      false
+    ]
+  },
+  "hash": "321275c3364c7f90dcf590990e6cafd2baa9ef0eafdab1c015f3854e6f21a95d"
+}

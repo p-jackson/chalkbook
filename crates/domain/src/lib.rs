@@ -3,6 +3,9 @@ pub mod account;
 /// The injected source of the current time. Nothing else may read the wall
 /// clock, so tests and fixtures can freeze it.
 pub mod clock;
+/// e1RM: the estimate of a one-rep max from one set, by the Helms RPE chart
+/// (ADR 0002), and the Backoff Load worked out from it.
+pub mod e1rm;
 /// Exercises: the named movements in each user's own list, and the starter list
 /// a new user gets.
 pub mod exercise;
