@@ -62,13 +62,13 @@ fn edit_action(editing: bool, edit: String, done: String) -> SectionAction {
 }
 
 #[derive(Deserialize)]
-struct ShiftForm {
-    direction: ShiftDirection,
+pub(crate) struct ShiftForm {
+    pub(crate) direction: ShiftDirection,
 }
 
 #[derive(Clone, Copy, Deserialize)]
 #[serde(rename_all = "snake_case")]
-enum ShiftDirection {
+pub(crate) enum ShiftDirection {
     Up,
     Down,
 }

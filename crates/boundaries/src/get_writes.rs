@@ -17,6 +17,7 @@ struct WebFn<'a> {
     source: &'a SourceFile,
     line: usize,
     is_get_handler: bool,
+    is_procedure: bool,
     calls: BTreeSet<String>,
 }
 
@@ -32,7 +33,7 @@ pub(crate) fn check_web(sources: &[&SourceFile]) -> Vec<Violation> {
     }
 
     let mut by_name: HashMap<&str, Vec<&WebFn<'_>>> = HashMap::new();
-    for function in &fns {
+    for function in fns.iter().filter(|function| !function.is_procedure) {
         by_name.entry(&function.name).or_default().push(function);
     }
 
@@ -96,6 +97,7 @@ impl<'ast> Visit<'ast> for FnCollector<'_> {
             source: self.source,
             line: item.sig.ident.span().start().line,
             is_get_handler: item.attrs.iter().any(serves_get),
+            is_procedure: item.attrs.iter().any(is_procedure),
             calls: calls.names,
         });
         visit::visit_item_fn(self, item);
@@ -109,10 +111,15 @@ impl<'ast> Visit<'ast> for FnCollector<'_> {
             source: self.source,
             line: item.sig.ident.span().start().line,
             is_get_handler: false,
+            is_procedure: false,
             calls: calls.names,
         });
         visit::visit_impl_item_fn(self, item);
     }
+}
+
+fn is_procedure(attr: &syn::Attribute) -> bool {
+    last_segment(attr.path()).as_deref() == Some("procedure")
 }
 
 fn serves_get(attr: &syn::Attribute) -> bool {
@@ -416,6 +423,30 @@ async fn save_set(cx: &Cx) -> Result<()> {
     let user = require_user(cx).await?;
     let mut tx = db::write_tx(pool(cx)).await?;
     Ok(())
+}"#;
+        assert_eq!(
+            problems(&[("crates/web/src/app.rs", app)]),
+            Vec::<String>::new()
+        );
+    }
+
+    #[test]
+    fn a_page_whose_handler_calls_a_procedure_doesnt_write() {
+        let app = r#"
+#[page]
+async fn session_page(cx: &Cx) -> Result<impl View> {
+    Ok(view! { <button @click=$(async |_e| { save_set(set.get()).await; })>"Save"</button> })
+}
+
+#[procedure("/rpc/save-set")]
+async fn save_set(cx: &Cx, set: i64) -> Result<()> {
+    let user = require_user(cx).await?;
+    let mut tx = db::write_tx(pool(cx)).await?;
+    Ok(())
+}
+
+pub fn router() -> Router {
+    routes().route(save_set).build()
 }"#;
         assert_eq!(
             problems(&[("crates/web/src/app.rs", app)]),

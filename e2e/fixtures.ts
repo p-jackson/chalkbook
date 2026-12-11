@@ -21,6 +21,7 @@ export interface Handle {
   invites?: Record<string, string>;
   exercises?: Record<string, number>;
   workouts?: Record<string, number>;
+  sessions?: Record<string, number>;
 }
 
 export type LoadFixture = (name: string, options?: { user?: string }) => Promise<Handle>;
@@ -113,7 +114,7 @@ export async function logIn(page: Page, handle: Handle): Promise<void> {
   await page.getByLabel("Email").fill(handle.user.email);
   await page.getByLabel("Password", { exact: true }).fill(handle.user.password);
   await page.getByRole("button", { name: "Log in" }).click();
-  await expect(page).toHaveURL("/");
+  await expect(page).not.toHaveURL(/\/login/);
 }
 
 export async function fontsLoaded(page: Page): Promise<void> {

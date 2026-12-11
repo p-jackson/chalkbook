@@ -170,6 +170,25 @@ impl<'a> TestClient<'a> {
         client
     }
 
+    pub(crate) fn set_cookie(&self, name: &str, value: &str) {
+        self.cookies
+            .lock()
+            .unwrap()
+            .insert(name.to_owned(), value.to_owned());
+    }
+
+    pub(crate) async fn post_json(
+        &self,
+        path: &str,
+        body: &str,
+        headers: &[(&str, &str)],
+    ) -> TestResponse {
+        let mut headers = headers.to_vec();
+        headers.push(("content-type", "application/json"));
+        self.send("POST", path, &headers, Body::from(body.to_owned()))
+            .await
+    }
+
     pub(crate) fn copy(&self) -> Self {
         Self {
             app: self.app,
