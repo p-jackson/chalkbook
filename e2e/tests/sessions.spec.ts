@@ -190,7 +190,7 @@ test("another user's Session URLs and save_set calls are refused", async ({
 });
 
 test("the Session page, its set sheet and Today's start screen", { tag: "@visual" }, async ({ page, fixture }) => {
-  const handle = await fixture("session-in-progress", { user: "jo" });
+  const handle = await fixture("session-in-progress", { user: "jules" });
   await logIn(page, handle);
   await fontsLoaded(page);
   await expect.soft(page).toHaveScreenshot("session-in-progress.png", { fullPage: true });
@@ -205,13 +205,13 @@ test("the Session page, its set sheet and Today's start screen", { tag: "@visual
   await page.goto("/workouts");
   await expect.soft(page).toHaveScreenshot("unfinished-bar.png");
 
-  await logIn(page, await fixture("finished-session", { user: "kim" }));
+  await logIn(page, await fixture("finished-session", { user: "kai" }));
   await fontsLoaded(page);
   await expect.soft(page).toHaveScreenshot("today-start-screen.png");
 });
 
 test("a left-open Session's prompt to finish", { tag: "@visual" }, async ({ page, fixture }) => {
-  await logIn(page, await fixture("session-left-open", { user: "lee" }));
+  await logIn(page, await fixture("session-left-open", { user: "lou" }));
   await fontsLoaded(page);
   await expect.soft(page).toHaveScreenshot("left-open.png");
 });
