@@ -2,6 +2,7 @@ use topcoat::{
     Result,
     context::Cx,
     font::link,
+    runtime::expr,
     tailwind,
     view::{Child, Unescaped, View, component, view},
 };
@@ -16,15 +17,26 @@ const WAKE_ON_SHOW_SCRIPT: &str = r#"(() => {
   window.addEventListener("pageshow", wake);
 })();"#;
 
+/// The name of the cookie holding the browser's offset from UTC in minutes,
+/// which the [`document`] writes on every page load (ADR 0008).
+pub const UTC_OFFSET_COOKIE: &str = "utc_offset";
+
 /// The document around a page: `<head>` with the viewport, title, icons, font,
 /// stylesheet, Topcoat's runtime script (ADR 0004), the wake script and a link
-/// to the web app `manifest` if given, and a `<body>` holding `child`.
+/// to the web app `manifest` if given, and a `<body>` holding `child`. Each load
+/// writes the browser's offset from UTC to the [`UTC_OFFSET_COOKIE`] and to the
+/// body's `data-utc-offset`.
 #[component]
 pub async fn document(
     cx: &Cx,
     #[default] manifest: Option<String>,
     #[default] child: Child<'_>,
 ) -> Result<impl View> {
+    let utc_offset = expr!(raw!(
+        "(() => { const minutes = -new Date().getTimezoneOffset(); document.cookie = 'utc_offset=' + minutes + '; path=/; max-age=31536000; samesite=lax'; return String(minutes); })()",
+        String::new()
+    ))
+    .dynamic();
     Ok(view! {
         <!DOCTYPE html>
         <html lang="en">
@@ -42,7 +54,7 @@ pub async fn document(
                 topcoat::runtime::script()
                 <script>(Unescaped::new_unchecked(WAKE_ON_SHOW_SCRIPT))</script>
             </head>
-            <body class="min-h-dvh antialiased">
+            <body class="min-h-dvh antialiased" :data-utc-offset=(utc_offset)>
                 (child)
             </body>
         </html>

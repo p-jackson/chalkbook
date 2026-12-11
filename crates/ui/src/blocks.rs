@@ -12,6 +12,12 @@ pub mod option_grid;
 pub mod password_field;
 /// A search box for a list.
 pub mod search_form;
+/// A Set of a Session as a box to tap, and the grid of them.
+pub mod set_box;
+/// The bottom sheet where one Set is entered, with its keypad.
+pub mod set_sheet;
+/// The question whether to start a Session, after a Set is filled in first.
+pub mod start_prompt;
 /// A small number changed one at a time.
 pub mod stepper;
 /// A labelled text input with an optional description and error.
@@ -30,6 +36,9 @@ pub(crate) fn examples() -> impl Iterator<Item = &'static Example> {
         .chain(option_grid::EXAMPLES)
         .chain(stepper::EXAMPLES)
         .chain(search_form::EXAMPLES)
+        .chain(set_box::EXAMPLES)
+        .chain(set_sheet::EXAMPLES)
+        .chain(start_prompt::EXAMPLES)
 }
 
 fn described_by(ids: [Option<&str>; 2]) -> Option<String> {

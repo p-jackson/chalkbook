@@ -1,7 +1,7 @@
 use topcoat::{
     Result,
     context::Cx,
-    view::{BoxView, View, component, view},
+    view::{BoxView, Child, View, component, view},
 };
 
 /// One named example of a component.
@@ -43,6 +43,13 @@ pub(crate) async fn placeholder(cx: &Cx, #[into] label: String) -> Result<impl V
         <div class="rounded-md border border-border bg-card px-3 py-2 text-sm text-card-foreground">
             (label)
         </div>
+    })
+}
+
+#[component]
+pub(crate) async fn screen_frame(cx: &Cx, #[default] child: Child<'_>) -> Result<impl View> {
+    Ok(view! {
+        <div class="h-dvh translate-0 overflow-hidden">(child)</div>
     })
 }
 
