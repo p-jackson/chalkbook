@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "DELETE FROM session_exercises\n        WHERE user_id = ?1 AND id = ?2 AND EXISTS (\n            SELECT 1 FROM sessions\n            WHERE sessions.id = session_exercises.session_id AND sessions.user_id = ?1\n                AND sessions.deleted_at IS NULL\n        )",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": []
+  },
+  "hash": "899dfbb77d0ac0327beffe9ed0c25aa45262b91518763de325f8379cede9b467"
+}

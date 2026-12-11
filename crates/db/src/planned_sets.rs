@@ -24,32 +24,57 @@ impl TryFrom<Row> for PlannedSet {
     type Error = Error;
 
     fn try_from(row: Row) -> Result<Self, Error> {
-        let invalid =
-            || Error::Decode(format!("planned set {} has invalid targets", row.id).into());
-        let reps = RepRange::new(count(row.target_reps_min), count(row.target_reps_max))
-            .ok_or_else(invalid)?;
-        let rpe = row
-            .target_rpe_x10
+        let targets = TargetColumns {
+            set_type: row.set_type,
+            reps_min: row.target_reps_min,
+            reps_max: row.target_reps_max,
+            rpe_x10: row.target_rpe_x10,
+            backoff_pct: row.target_backoff_pct,
+            mini_reps: row.target_mini_reps,
+            mini_count: row.target_mini_count,
+        }
+        .targets()
+        .ok_or_else(|| {
+            Error::Decode(format!("planned set {} has invalid targets", row.id).into())
+        })?;
+        Ok(Self {
+            id: PlannedSetId::new(row.id),
+            targets,
+        })
+    }
+}
+
+pub(crate) struct TargetColumns {
+    pub(crate) set_type: String,
+    pub(crate) reps_min: Option<i64>,
+    pub(crate) reps_max: Option<i64>,
+    pub(crate) rpe_x10: Option<i64>,
+    pub(crate) backoff_pct: Option<i64>,
+    pub(crate) mini_reps: Option<i64>,
+    pub(crate) mini_count: Option<i64>,
+}
+
+impl TargetColumns {
+    pub(crate) fn targets(&self) -> Option<Targets> {
+        let reps = RepRange::new(count(self.reps_min), count(self.reps_max))?;
+        let rpe = self
+            .rpe_x10
             .and_then(|tenths| u8::try_from(tenths).ok())
             .and_then(Rpe::from_tenths);
-        let targets = match SetType::from_key(&row.set_type).ok_or_else(invalid)? {
+        Some(match SetType::from_key(&self.set_type)? {
             SetType::Straight => Targets::Straight { reps, rpe },
             SetType::Backoff => Targets::Backoff {
                 reps,
                 rpe,
-                percent: count(row.target_backoff_pct),
+                percent: count(self.backoff_pct),
             },
             SetType::MyoRep => Targets::MyoRep {
                 reps,
                 rpe,
-                mini_reps: count(row.target_mini_reps),
-                mini_count: count(row.target_mini_count),
+                mini_reps: count(self.mini_reps),
+                mini_count: count(self.mini_count),
             },
             SetType::ToFailure => Targets::ToFailure { reps },
-        };
-        Ok(Self {
-            id: PlannedSetId::new(row.id),
-            targets,
         })
     }
 }
@@ -58,14 +83,14 @@ fn count(value: Option<i64>) -> Option<NonZeroU8> {
     NonZeroU8::new(u8::try_from(value?).ok()?)
 }
 
-struct Columns {
-    set_type: &'static str,
-    reps_min: Option<u8>,
-    reps_max: Option<u8>,
-    rpe_x10: Option<u8>,
-    backoff_pct: Option<u8>,
-    mini_reps: Option<u8>,
-    mini_count: Option<u8>,
+pub(crate) struct Columns {
+    pub(crate) set_type: &'static str,
+    pub(crate) reps_min: Option<u8>,
+    pub(crate) reps_max: Option<u8>,
+    pub(crate) rpe_x10: Option<u8>,
+    pub(crate) backoff_pct: Option<u8>,
+    pub(crate) mini_reps: Option<u8>,
+    pub(crate) mini_count: Option<u8>,
 }
 
 impl From<Targets> for Columns {

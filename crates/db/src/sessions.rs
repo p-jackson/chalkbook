@@ -1,0 +1,329 @@
+use domain::{
+    model::{ExerciseId, Instant, Kg, LocalDateTime, SessionExerciseId, SessionId, UserId},
+    session::{AD_HOC_NAME, Log, Session, SessionExercise, Status, Summary},
+};
+
+use crate::{Error, Pool, WriteTx, sets};
+
+struct SummaryRow {
+    id: i64,
+    workout_name: Option<String>,
+    started_local: Option<i64>,
+    ended_local: Option<i64>,
+    filled_in: i64,
+    sets: i64,
+    last_logged: Option<i64>,
+}
+
+impl From<SummaryRow> for Summary {
+    fn from(row: SummaryRow) -> Self {
+        Self {
+            session: session_from(row.id, row.workout_name, row.started_local, row.ended_local),
+            filled_in: u32::try_from(row.filled_in).unwrap_or(u32::MAX),
+            sets: u32::try_from(row.sets).unwrap_or(u32::MAX),
+            last_logged: row.last_logged.map(LocalDateTime::from_millis),
+        }
+    }
+}
+
+fn session_from(
+    id: i64,
+    workout_name: Option<String>,
+    started: Option<i64>,
+    ended: Option<i64>,
+) -> Session {
+    let status = match (
+        started.map(LocalDateTime::from_millis),
+        ended.map(LocalDateTime::from_millis),
+    ) {
+        (None, _) => Status::NotStarted,
+        (Some(started), None) => Status::InProgress { started },
+        (Some(started), Some(ended)) => Status::Finished { started, ended },
+    };
+    Session {
+        id: SessionId::new(id),
+        name: workout_name.unwrap_or_else(|| AD_HOC_NAME.to_owned()),
+        status,
+    }
+}
+
+/// The result of [`create`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum NewSession {
+    Created(SessionId),
+    /// The user already has this unfinished Session, and may have only one.
+    /// Nothing was created, and `tx` is still usable.
+    AlreadyUnfinished(SessionId),
+}
+
+/// Creates an empty, ad hoc Session that hasn't started. The database refuses a
+/// second unfinished Session, even from a transaction that raced this one.
+pub async fn create(tx: &mut WriteTx, user: UserId, now: Instant) -> Result<NewSession, Error> {
+    let (user, now) = (user.get(), now.unix_millis());
+    let created = sqlx::query_scalar!(
+        r#"INSERT INTO sessions (user_id, created_at) VALUES (?, ?) RETURNING id AS "id!: i64""#,
+        user,
+        now,
+    )
+    .fetch_one(tx.conn())
+    .await;
+    match created {
+        Ok(id) => Ok(NewSession::Created(SessionId::new(id))),
+        Err(error) if is_unique_violation(&error) => {
+            let id = sqlx::query_scalar!(
+                r#"SELECT id AS "id!: i64" FROM sessions
+                WHERE user_id = ? AND ended_local IS NULL AND deleted_at IS NULL"#,
+                user,
+            )
+            .fetch_one(tx.conn())
+            .await?;
+            Ok(NewSession::AlreadyUnfinished(SessionId::new(id)))
+        }
+        Err(error) => Err(error),
+    }
+}
+
+fn is_unique_violation(error: &Error) -> bool {
+    error
+        .as_database_error()
+        .is_some_and(sqlx::error::DatabaseError::is_unique_violation)
+}
+
+/// The user's unfinished Session, if they have one.
+pub async fn unfinished(pool: &Pool, user: UserId) -> Result<Option<Summary>, Error> {
+    let user = user.get();
+    let row = sqlx::query_as!(
+        SummaryRow,
+        r#"SELECT sessions.id AS "id!", workouts.name AS "workout_name?",
+            sessions.started_local, sessions.ended_local,
+            (
+                SELECT count(*) FROM sets JOIN session_exercises AS se
+                    ON se.id = sets.session_exercise_id AND se.user_id = sets.user_id
+                WHERE se.session_id = sessions.id AND se.user_id = sessions.user_id
+                    AND sets.reps IS NOT NULL
+            ) AS "filled_in!: i64",
+            (
+                SELECT count(*) FROM sets JOIN session_exercises AS se
+                    ON se.id = sets.session_exercise_id AND se.user_id = sets.user_id
+                WHERE se.session_id = sessions.id AND se.user_id = sessions.user_id
+            ) AS "sets!: i64",
+            (
+                SELECT max(sets.logged_local) FROM sets JOIN session_exercises AS se
+                    ON se.id = sets.session_exercise_id AND se.user_id = sets.user_id
+                WHERE se.session_id = sessions.id AND se.user_id = sessions.user_id
+            ) AS "last_logged?: i64"
+        FROM sessions
+        LEFT JOIN workouts
+            ON workouts.id = sessions.workout_id AND workouts.user_id = sessions.user_id
+        WHERE sessions.user_id = ? AND sessions.ended_local IS NULL
+            AND sessions.deleted_at IS NULL"#,
+        user,
+    )
+    .fetch_optional(pool)
+    .await?;
+    Ok(row.map(Summary::from))
+}
+
+/// The user's most recently finished Session, if they have one.
+pub async fn last_finished(pool: &Pool, user: UserId) -> Result<Option<Summary>, Error> {
+    let user = user.get();
+    let row = sqlx::query_as!(
+        SummaryRow,
+        r#"SELECT sessions.id AS "id!", workouts.name AS "workout_name?",
+            sessions.started_local, sessions.ended_local,
+            (
+                SELECT count(*) FROM sets JOIN session_exercises AS se
+                    ON se.id = sets.session_exercise_id AND se.user_id = sets.user_id
+                WHERE se.session_id = sessions.id AND se.user_id = sessions.user_id
+                    AND sets.reps IS NOT NULL
+            ) AS "filled_in!: i64",
+            (
+                SELECT count(*) FROM sets JOIN session_exercises AS se
+                    ON se.id = sets.session_exercise_id AND se.user_id = sets.user_id
+                WHERE se.session_id = sessions.id AND se.user_id = sessions.user_id
+            ) AS "sets!: i64",
+            (
+                SELECT max(sets.logged_local) FROM sets JOIN session_exercises AS se
+                    ON se.id = sets.session_exercise_id AND se.user_id = sets.user_id
+                WHERE se.session_id = sessions.id AND se.user_id = sessions.user_id
+            ) AS "last_logged?: i64"
+        FROM sessions
+        LEFT JOIN workouts
+            ON workouts.id = sessions.workout_id AND workouts.user_id = sessions.user_id
+        WHERE sessions.user_id = ? AND sessions.ended_local IS NOT NULL
+            AND sessions.deleted_at IS NULL
+        ORDER BY sessions.ended_local DESC, sessions.id DESC
+        LIMIT 1"#,
+        user,
+    )
+    .fetch_optional(pool)
+    .await?;
+    Ok(row.map(Summary::from))
+}
+
+/// One of the user's Sessions with its Session Exercises and their Sets.
+pub async fn log(pool: &Pool, user: UserId, session: SessionId) -> Result<Option<Log>, Error> {
+    let (user, id) = (user.get(), session.get());
+    let mut snapshot = pool.begin().await?;
+    let Some(row) = sqlx::query!(
+        r#"SELECT sessions.id AS "id!", workouts.name AS "workout_name?",
+            sessions.started_local, sessions.ended_local
+        FROM sessions
+        LEFT JOIN workouts
+            ON workouts.id = sessions.workout_id AND workouts.user_id = sessions.user_id
+        WHERE sessions.user_id = ? AND sessions.id = ? AND sessions.deleted_at IS NULL"#,
+        user,
+        id,
+    )
+    .fetch_optional(&mut *snapshot)
+    .await?
+    else {
+        return Ok(None);
+    };
+    let rows = sqlx::query!(
+        r#"SELECT se.id AS "id!", exercises.id AS "exercise_id!", exercises.name,
+            exercises.load_step_g
+        FROM session_exercises AS se
+        JOIN exercises ON exercises.id = se.exercise_id AND exercises.user_id = se.user_id
+        WHERE se.user_id = ? AND se.session_id = ?
+        ORDER BY se.position"#,
+        user,
+        id,
+    )
+    .fetch_all(&mut *snapshot)
+    .await?;
+    let mut sets = sets::of_session(&mut snapshot, user, id).await?;
+    let exercises = rows
+        .into_iter()
+        .map(|row| {
+            let exercise = SessionExerciseId::new(row.id);
+            SessionExercise {
+                id: exercise,
+                exercise: ExerciseId::new(row.exercise_id),
+                name: row.name,
+                load_step: row.load_step_g.and_then(Kg::from_grams),
+                sets: sets.remove(&exercise).unwrap_or_default(),
+            }
+        })
+        .collect();
+    Ok(Some(Log {
+        session: session_from(row.id, row.workout_name, row.started_local, row.ended_local),
+        exercises,
+    }))
+}
+
+/// Starts an unfinished Session at `at`. One already started keeps its start.
+/// Returns whether the user has it unfinished.
+pub async fn start(
+    tx: &mut WriteTx,
+    user: UserId,
+    session: SessionId,
+    at: LocalDateTime,
+) -> Result<bool, Error> {
+    let (user, session, at) = (user.get(), session.get(), at.millis());
+    let started = sqlx::query!(
+        "UPDATE sessions SET started_local = coalesce(started_local, ?)
+        WHERE user_id = ? AND id = ? AND ended_local IS NULL AND deleted_at IS NULL",
+        at,
+        user,
+        session,
+    )
+    .execute(tx.conn())
+    .await?;
+    Ok(started.rows_affected() == 1)
+}
+
+/// What [`finish`] did.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Finished {
+    /// It has an end, and its empty Sets and the Session Exercises left
+    /// without any are gone.
+    Finished,
+    /// No Set is filled in, so there's nothing to finish. Nothing changed.
+    NothingFilledIn,
+    /// The user has no such unfinished Session.
+    NotFound,
+}
+
+/// Finishes a Session at `at`, or at its start if that's later. Empty Sets are
+/// dropped, then any Session Exercise left without Sets. Without Start, it
+/// starts when its first Set was filled in.
+pub async fn finish(
+    tx: &mut WriteTx,
+    user: UserId,
+    session: SessionId,
+    at: LocalDateTime,
+) -> Result<Finished, Error> {
+    let (user, session, at) = (user.get(), session.get(), at.millis());
+    let Some(found) = sqlx::query!(
+        r#"SELECT sessions.started_local, (
+            SELECT min(sets.logged_local) FROM sets JOIN session_exercises AS se
+                ON se.id = sets.session_exercise_id AND se.user_id = sets.user_id
+            WHERE se.session_id = sessions.id AND se.user_id = sessions.user_id
+        ) AS "first_logged?: i64"
+        FROM sessions
+        WHERE user_id = ? AND id = ? AND ended_local IS NULL AND deleted_at IS NULL"#,
+        user,
+        session,
+    )
+    .fetch_optional(tx.conn())
+    .await?
+    else {
+        return Ok(Finished::NotFound);
+    };
+    let Some(first_logged) = found.first_logged else {
+        return Ok(Finished::NothingFilledIn);
+    };
+    sqlx::query!(
+        "DELETE FROM sets WHERE user_id = ?1 AND reps IS NULL AND session_exercise_id IN (
+            SELECT id FROM session_exercises WHERE user_id = ?1 AND session_id = ?2
+        )",
+        user,
+        session,
+    )
+    .execute(tx.conn())
+    .await?;
+    sqlx::query!(
+        "DELETE FROM session_exercises
+        WHERE user_id = ?1 AND session_id = ?2 AND NOT EXISTS (
+            SELECT 1 FROM sets
+            WHERE sets.session_exercise_id = session_exercises.id AND sets.user_id = ?1
+        )",
+        user,
+        session,
+    )
+    .execute(tx.conn())
+    .await?;
+    let started = found.started_local.unwrap_or(first_logged);
+    let ended = at.max(started);
+    sqlx::query!(
+        "UPDATE sessions SET started_local = ?, ended_local = ? WHERE user_id = ? AND id = ?",
+        started,
+        ended,
+        user,
+        session,
+    )
+    .execute(tx.conn())
+    .await?;
+    Ok(Finished::Finished)
+}
+
+/// Hides a Session and everything in it as of `now`. Returns whether the user
+/// had it.
+pub async fn delete(
+    tx: &mut WriteTx,
+    user: UserId,
+    session: SessionId,
+    now: Instant,
+) -> Result<bool, Error> {
+    let (user, session, now) = (user.get(), session.get(), now.unix_millis());
+    let deleted = sqlx::query!(
+        "UPDATE sessions SET deleted_at = ? WHERE user_id = ? AND id = ? AND deleted_at IS NULL",
+        now,
+        user,
+        session,
+    )
+    .execute(tx.conn())
+    .await?;
+    Ok(deleted.rows_affected() == 1)
+}

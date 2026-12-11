@@ -27,6 +27,16 @@ pub mod logins;
 pub mod planned_exercises;
 /// Planned Sets: the ordered sets of a Planned Exercise.
 pub mod planned_sets;
+/// Session Exercises: the ordered exercises of a Session. Like everything in
+/// a Session, they're invisible once it's deleted.
+pub mod session_exercises;
+/// Sessions: what each user did in the gym. At most one per user is unfinished,
+/// which the database enforces. Deleting one only hides it, and every query
+/// here leaves deleted ones out.
+pub mod sessions;
+/// Sets: the ordered Sets of a Session Exercise, holding what was done beside
+/// the targets they were copied with.
+pub mod sets;
 /// Users: the owner of every other row, created at sign-up and by fixtures.
 pub mod users;
 /// Workouts: each user's own plans, names unique per user ignoring (ASCII) case

@@ -1,0 +1,182 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT sets.id AS \"id!\", sets.session_exercise_id, sets.set_type, sets.load_g,\n            sets.reps, sets.rpe_x10, sets.is_extra AS \"is_extra: bool\", sets.logged_local,\n            sets.target_reps_min, sets.target_reps_max, sets.target_rpe_x10,\n            sets.target_backoff_pct, sets.target_mini_reps, sets.target_mini_count\n        FROM sets\n        JOIN session_exercises AS se\n            ON se.id = sets.session_exercise_id AND se.user_id = sets.user_id\n        WHERE sets.user_id = ? AND se.session_id = ?\n        ORDER BY se.position, sets.position",
+  "describe": {
+    "columns": [
+      {
+        "name": "id!",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "sets",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "name": "session_exercise_id",
+        "ordinal": 1,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "sets",
+            "name": "session_exercise_id"
+          }
+        }
+      },
+      {
+        "name": "set_type",
+        "ordinal": 2,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "sets",
+            "name": "set_type"
+          }
+        }
+      },
+      {
+        "name": "load_g",
+        "ordinal": 3,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "sets",
+            "name": "load_g"
+          }
+        }
+      },
+      {
+        "name": "reps",
+        "ordinal": 4,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "sets",
+            "name": "reps"
+          }
+        }
+      },
+      {
+        "name": "rpe_x10",
+        "ordinal": 5,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "sets",
+            "name": "rpe_x10"
+          }
+        }
+      },
+      {
+        "name": "is_extra: bool",
+        "ordinal": 6,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "sets",
+            "name": "is_extra"
+          }
+        }
+      },
+      {
+        "name": "logged_local",
+        "ordinal": 7,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "sets",
+            "name": "logged_local"
+          }
+        }
+      },
+      {
+        "name": "target_reps_min",
+        "ordinal": 8,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "sets",
+            "name": "target_reps_min"
+          }
+        }
+      },
+      {
+        "name": "target_reps_max",
+        "ordinal": 9,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "sets",
+            "name": "target_reps_max"
+          }
+        }
+      },
+      {
+        "name": "target_rpe_x10",
+        "ordinal": 10,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "sets",
+            "name": "target_rpe_x10"
+          }
+        }
+      },
+      {
+        "name": "target_backoff_pct",
+        "ordinal": 11,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "sets",
+            "name": "target_backoff_pct"
+          }
+        }
+      },
+      {
+        "name": "target_mini_reps",
+        "ordinal": 12,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "sets",
+            "name": "target_mini_reps"
+          }
+        }
+      },
+      {
+        "name": "target_mini_count",
+        "ordinal": 13,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "sets",
+            "name": "target_mini_count"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      true,
+      true,
+      true,
+      false,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true
+    ]
+  },
+  "hash": "5258ef63d1cdae6af536ba9e228d18015a4429634f64b568ec272f4471cc2235"
+}

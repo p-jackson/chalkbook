@@ -1,6 +1,7 @@
 use crate::support::{NOW, TestDb, WELL_FORMED_PASSWORD_HASH};
 use db::{
     exercises::NewExercise,
+    sessions::NewSession,
     users::{self, Credentials, NewUser},
     workouts::NewWorkout,
 };
@@ -246,6 +247,13 @@ async fn own_a_row_in_every_table(db: &TestDb, user: UserId, seed: u8) {
         panic!("Day 1 is taken");
     };
     db::planned_exercises::add(&mut tx, user, day_1, squat, &[Targets::EMPTY])
+        .await
+        .unwrap();
+    let NewSession::Created(session) = db::sessions::create(&mut tx, user, NOW).await.unwrap()
+    else {
+        panic!("a Session is unfinished");
+    };
+    db::session_exercises::add(&mut tx, user, session, squat)
         .await
         .unwrap();
     tx.commit().await.unwrap();

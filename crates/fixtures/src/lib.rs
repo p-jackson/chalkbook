@@ -5,8 +5,9 @@ use domain::{
     clock,
     exercise::ExerciseName,
     invite::{INVITE_LIFETIME, InviteCode},
-    model::{ExerciseId, Instant, Kg, Rpe, UserId, WorkoutId},
+    model::{ExerciseId, Instant, Kg, LocalDateTime, Rpe, SessionId, UserId, WorkoutId},
     planned_set::{RepRange, Targets},
+    session::{self, Done},
     workout::WorkoutName,
 };
 use serde::Serialize;
@@ -24,6 +25,12 @@ pub const PASSWORD: &str = "fixture-password";
 /// `fixtures` doesn't need `web`'s hashing; `web`'s tests check it's right.
 pub const PASSWORD_HASH: &str =
     "$argon2id$v=19$m=8,t=1,p=1$Zml4dHVyZS1zYWx0LTE2Yg$fB+4LmsLAUW7HGlB3bvePuR/E2xw6FXexY/yTr0rwPI";
+
+/// The browser's offset from UTC, in minutes, that fixture Sessions are timed
+/// for: Pacific/Auckland's at [`NOW`], the zone Playwright's browsers are in
+/// (`e2e/playwright.config.ts`). In-process tests send it as the `utc_offset`
+/// cookie.
+pub const UTC_OFFSET_MINUTES: i64 = 13 * 60;
 
 /// The domain every fixture user's email is at: `<user>@example.test`.
 pub const EMAIL_DOMAIN: &str = "example.test";
@@ -50,6 +57,29 @@ pub enum ExerciseState {
 /// The sets planned for one Exercise of a fixture's Workout, by its name.
 pub type PlannedFor = (&'static str, Vec<Targets>);
 
+/// Where a fixture's Session is in its life, in minutes before the local "now"
+/// that [`UTC_OFFSET_MINUTES`] gives.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SessionState {
+    NotStarted,
+    InProgress { started: i64 },
+    Finished { started: i64, ended: i64 },
+}
+
+/// One Set of a fixture's Session: empty, or what was done and how many
+/// minutes before the local "now" it was filled in.
+pub type LoggedSet = Option<(Done, i64)>;
+
+/// The Sets done of one Exercise in a fixture's Session, by its name.
+pub type DoneFor = (&'static str, Vec<LoggedSet>);
+
+#[derive(Clone, Debug)]
+struct SessionPlan {
+    label: String,
+    state: SessionState,
+    exercises: Vec<DoneFor>,
+}
+
 #[derive(Clone, Debug)]
 struct WorkoutState {
     name: String,
@@ -72,6 +102,7 @@ pub struct Fixture {
     invites: Vec<(String, InviteState)>,
     exercises: Vec<(String, Option<Kg>, ExerciseState)>,
     workouts: Vec<WorkoutState>,
+    sessions: Vec<SessionPlan>,
 }
 
 impl Fixture {
@@ -83,6 +114,7 @@ impl Fixture {
             invites: Vec::new(),
             exercises: Vec::new(),
             workouts: Vec::new(),
+            sessions: Vec::new(),
         }
     }
 
@@ -116,6 +148,20 @@ impl Fixture {
             name: name.to_owned(),
             next: next.map(str::to_owned),
             planned,
+        });
+        self
+    }
+
+    /// An ad hoc Session of the user's, whose id the handle lists under
+    /// `label`. Its exercises are ones the fixture has, each with its Sets in
+    /// order. At most one may be unfinished, and it must come last. Finishing
+    /// drops a finished one's empty Sets.
+    #[must_use]
+    pub fn session(mut self, label: &str, state: SessionState, exercises: Vec<DoneFor>) -> Self {
+        self.sessions.push(SessionPlan {
+            label: label.to_owned(),
+            state,
+            exercises,
         });
         self
     }
@@ -154,6 +200,11 @@ impl Fixture {
             exercises.insert(name, id.get());
         }
         let workouts = create_workouts(&mut tx, user, &self.workouts, &exercises).await?;
+        let mut sessions = BTreeMap::new();
+        for plan in &self.sessions {
+            let id = create_session(&mut tx, user, self.now, plan, &exercises).await?;
+            sessions.insert(plan.label.clone(), id.get());
+        }
         tx.commit().await?;
 
         Ok(Handle {
@@ -166,6 +217,7 @@ impl Fixture {
             invites,
             exercises,
             workouts,
+            sessions,
         })
     }
 }
@@ -194,6 +246,9 @@ pub struct Handle {
     /// Workout ids by name.
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub workouts: BTreeMap<String, i64>,
+    /// Session ids by the label they were given.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub sessions: BTreeMap<String, i64>,
 }
 
 impl Handle {
@@ -256,6 +311,21 @@ pub const ALL: &[Named] = &[
         description: "a user with the Workouts Powerlifting Day 1 and Day 2, each followed by the other, and Arms, which repeats; between them they plan every Set Type. Dip is in no Workout, and Good Morning is archived",
         build: workouts,
     },
+    Named {
+        name: "finished-session",
+        description: "a user with the Exercises Bench Press, Pull-Up and Squat (Good Morning archived), and the ad hoc Session `yesterday`: two Squat Sets, finished",
+        build: |now, user| finished_yesterday(exercises_for_sessions(now, user)),
+    },
+    Named {
+        name: "session-in-progress",
+        description: "finished-session plus the ad hoc Session `today`, started 30 minutes ago: Squat with one of two Sets filled in, and Bench Press with one empty Set",
+        build: in_progress,
+    },
+    Named {
+        name: "session-left-open",
+        description: "a user with the Exercises of finished-session and the ad hoc Session `today`, started 6 hours ago: Squat with two Sets filled in, the last 5 hours ago, and one empty",
+        build: left_open,
+    },
 ];
 
 fn workouts(now: Instant, user: &str) -> Fixture {
@@ -314,6 +384,70 @@ fn workouts(now: Instant, user: &str) -> Fixture {
         )
 }
 
+const MINUTES_IN_A_DAY: i64 = 24 * 60;
+
+fn done(load_grams: i64, reps: u16, rpe_tenths: u8) -> Done {
+    Done {
+        load: Kg::from_grams(load_grams),
+        reps: Some(reps),
+        rpe: Rpe::from_tenths(rpe_tenths),
+    }
+}
+
+fn exercises_for_sessions(now: Instant, user: &str) -> Fixture {
+    let barbell = Kg::from_grams(1_250);
+    Fixture::at(now)
+        .user(user)
+        .exercise("Bench Press", barbell, ExerciseState::Active)
+        .exercise("Pull-Up", None, ExerciseState::Active)
+        .exercise("Squat", barbell, ExerciseState::Active)
+        .exercise("Good Morning", barbell, ExerciseState::Archived)
+}
+
+fn finished_yesterday(fixture: Fixture) -> Fixture {
+    let yesterday = |minutes: i64| MINUTES_IN_A_DAY + minutes;
+    fixture.session(
+        "yesterday",
+        SessionState::Finished {
+            started: yesterday(60),
+            ended: yesterday(15),
+        },
+        vec![(
+            "Squat",
+            vec![
+                Some((done(100_000, 5, 80), yesterday(50))),
+                Some((done(100_000, 5, 85), yesterday(40))),
+            ],
+        )],
+    )
+}
+
+fn in_progress(now: Instant, user: &str) -> Fixture {
+    finished_yesterday(exercises_for_sessions(now, user)).session(
+        "today",
+        SessionState::InProgress { started: 30 },
+        vec![
+            ("Squat", vec![Some((done(100_000, 5, 80), 20)), None]),
+            ("Bench Press", vec![None]),
+        ],
+    )
+}
+
+fn left_open(now: Instant, user: &str) -> Fixture {
+    exercises_for_sessions(now, user).session(
+        "today",
+        SessionState::InProgress { started: 6 * 60 },
+        vec![(
+            "Squat",
+            vec![
+                Some((done(100_000, 5, 80), 5 * 60 + 40)),
+                Some((done(100_000, 5, 85), 5 * 60)),
+                None,
+            ],
+        )],
+    )
+}
+
 fn reps(from: u8, to: u8) -> RepRange {
     RepRange::new(NonZeroU8::new(from), NonZeroU8::new(to)).unwrap_or(RepRange::ANY)
 }
@@ -337,8 +471,10 @@ pub enum Error {
     /// The Workout's name is blank, too long, or in the fixture twice.
     InvalidWorkoutName(String),
     /// A Workout plans an Exercise, or is followed by a Workout, that isn't in
-    /// the fixture or is archived.
+    /// the fixture or is archived. Or a Session does an Exercise that isn't.
     Missing(String),
+    /// A Session is unfinished while another already is.
+    SecondUnfinished(String),
     Random(getrandom::Error),
     Db(db::Error),
 }
@@ -371,6 +507,10 @@ impl fmt::Display for Error {
                 f,
                 "a Workout refers to `{name}`, which the fixture can't use"
             ),
+            Self::SecondUnfinished(label) => write!(
+                f,
+                "the Session `{label}` can't be unfinished: another one already is"
+            ),
             Self::Random(error) => write!(f, "couldn't generate an invite code: {error}"),
             Self::Db(error) => write!(f, "database error: {error}"),
         }
@@ -387,7 +527,8 @@ impl std::error::Error for Error {
             | Self::UserExists(_)
             | Self::InvalidExerciseName(_)
             | Self::InvalidWorkoutName(_)
-            | Self::Missing(_) => None,
+            | Self::Missing(_)
+            | Self::SecondUnfinished(_) => None,
         }
     }
 }
@@ -455,6 +596,50 @@ async fn create_workouts(
         }
     }
     Ok(workouts)
+}
+
+async fn create_session(
+    tx: &mut db::WriteTx,
+    user: UserId,
+    now: Instant,
+    plan: &SessionPlan,
+    exercises: &BTreeMap<String, i64>,
+) -> Result<SessionId, Error> {
+    let local_now = session::local_now(now, Some(&UTC_OFFSET_MINUTES.to_string()));
+    let minutes_ago =
+        |minutes: i64| LocalDateTime::from_millis(local_now.millis() - minutes * 60_000);
+    let id = match db::sessions::create(tx, user, now).await? {
+        db::sessions::NewSession::Created(id) => id,
+        db::sessions::NewSession::AlreadyUnfinished(_) => {
+            return Err(Error::SecondUnfinished(plan.label.clone()));
+        }
+    };
+    for (exercise, sets) in &plan.exercises {
+        let missing = || Error::Missing((*exercise).to_owned());
+        let exercise = ExerciseId::new(*exercises.get(*exercise).ok_or_else(missing)?);
+        let added = db::session_exercises::add(tx, user, id, exercise).await?;
+        let added = added.ok_or_else(missing)?;
+        let mut ids = vec![added.set];
+        for _ in 1..sets.len() {
+            ids.extend(db::sets::add(tx, user, added.session_exercise).await?);
+        }
+        for (set, logged) in ids.into_iter().zip(sets) {
+            if let Some((done, minutes)) = logged {
+                db::sets::save(tx, user, set, *done, minutes_ago(*minutes)).await?;
+            }
+        }
+    }
+    match plan.state {
+        SessionState::NotStarted => {}
+        SessionState::InProgress { started } => {
+            db::sessions::start(tx, user, id, minutes_ago(started)).await?;
+        }
+        SessionState::Finished { started, ended } => {
+            db::sessions::start(tx, user, id, minutes_ago(started)).await?;
+            db::sessions::finish(tx, user, id, minutes_ago(ended)).await?;
+        }
+    }
+    Ok(id)
 }
 
 fn random_code() -> Result<InviteCode, Error> {

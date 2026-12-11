@@ -70,6 +70,48 @@ impl PlannedSetId {
     }
 }
 
+/// The id of one of a user's Sessions.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct SessionId(i64);
+
+impl SessionId {
+    pub const fn new(id: i64) -> Self {
+        Self(id)
+    }
+
+    pub const fn get(self) -> i64 {
+        self.0
+    }
+}
+
+/// The id of a Session Exercise in one of a user's Sessions.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct SessionExerciseId(i64);
+
+impl SessionExerciseId {
+    pub const fn new(id: i64) -> Self {
+        Self(id)
+    }
+
+    pub const fn get(self) -> i64 {
+        self.0
+    }
+}
+
+/// The id of a Set of one of a user's Session Exercises.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct SetId(i64);
+
+impl SetId {
+    pub const fn new(id: i64) -> Self {
+        Self(id)
+    }
+
+    pub const fn get(self) -> i64 {
+        self.0
+    }
+}
+
 /// What kind of Set a Set or Planned Set is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum SetType {

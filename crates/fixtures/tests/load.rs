@@ -6,9 +6,13 @@
 use domain::{
     account::Email,
     invite::InviteCode,
-    model::{SetType, WorkoutId},
+    model::{LocalDateTime, SetType, WorkoutId},
+    session::{self, Status},
 };
-use fixtures::{ALL, Error, ExerciseState, Fixture, NOW, PASSWORD, PASSWORD_HASH};
+use fixtures::{
+    ALL, Error, ExerciseState, Fixture, NOW, PASSWORD, PASSWORD_HASH, SessionState,
+    UTC_OFFSET_MINUTES,
+};
 use tempfile::TempDir;
 
 async fn database() -> (TempDir, db::Pool) {
@@ -260,4 +264,84 @@ fn fixture_names_are_unique() {
     names.sort_unstable();
     names.dedup();
     assert_eq!(names.len(), ALL.len());
+}
+
+async fn load_named(pool: &db::Pool, name: &str) -> fixtures::Handle {
+    (fixtures::find(name).unwrap().build)(NOW, "alice")
+        .load(pool)
+        .await
+        .unwrap()
+}
+
+fn local_minutes_ago(minutes: i64) -> LocalDateTime {
+    let local_now = NOW.unix_millis() + UTC_OFFSET_MINUTES * 60_000;
+    LocalDateTime::from_millis(local_now - minutes * 60_000)
+}
+
+#[tokio::test]
+async fn the_session_in_progress_fixture_has_a_finished_session_and_an_unfinished_one() {
+    let (_dir, pool) = database().await;
+
+    let handle = load_named(&pool, "session-in-progress").await;
+
+    let user = handle.user_id();
+    let unfinished = db::sessions::unfinished(&pool, user)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(unfinished.session.id.get(), handle.sessions["today"]);
+    assert_eq!(
+        unfinished.session.status,
+        Status::InProgress {
+            started: local_minutes_ago(30)
+        }
+    );
+    assert_eq!((unfinished.filled_in, unfinished.sets), (1, 3));
+    assert_eq!(unfinished.last_logged, Some(local_minutes_ago(20)));
+    let log = db::sessions::log(&pool, user, unfinished.session.id)
+        .await
+        .unwrap()
+        .unwrap();
+    let names: Vec<_> = log
+        .exercises
+        .iter()
+        .map(|found| found.name.as_str())
+        .collect();
+    assert_eq!(names, ["Squat", "Bench Press"]);
+    let finished = db::sessions::last_finished(&pool, user)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(finished.session.id.get(), handle.sessions["yesterday"]);
+    assert_eq!((finished.filled_in, finished.sets), (2, 2));
+}
+
+#[tokio::test]
+async fn the_left_open_fixture_is_left_open() {
+    let (_dir, pool) = database().await;
+
+    let handle = load_named(&pool, "session-left-open").await;
+
+    let unfinished = db::sessions::unfinished(&pool, handle.user_id())
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        session::left_open(&unfinished, local_minutes_ago(0)),
+        Some(local_minutes_ago(5 * 60))
+    );
+}
+
+#[tokio::test]
+async fn a_second_unfinished_session_is_refused() {
+    let (_dir, pool) = database().await;
+
+    let result = Fixture::at(NOW)
+        .user("alice")
+        .session("one", SessionState::NotStarted, vec![])
+        .session("two", SessionState::NotStarted, vec![])
+        .load(&pool)
+        .await;
+
+    assert!(matches!(result, Err(Error::SecondUnfinished(label)) if label == "two"));
 }

@@ -1,0 +1,697 @@
+#![expect(
+    clippy::unwrap_used,
+    clippy::panic,
+    reason = "test helpers outside #[test] fns fail the test by panicking"
+)]
+
+use std::num::NonZeroU8;
+
+use db::{
+    exercises::{self, NewExercise, Removed},
+    session_exercises,
+    sessions::{self, Finished, NewSession},
+    sets,
+};
+use domain::{
+    account::Email,
+    exercise::ExerciseName,
+    model::{ExerciseId, Instant, Kg, LocalDateTime, Rpe, SessionId, SetId, UserId},
+    planned_set::{RepRange, Targets},
+    session::{AD_HOC_NAME, Done, Log, Status},
+    workout::Direction,
+};
+use tempfile::TempDir;
+
+const NOW: Instant = Instant::from_unix_millis(1_767_603_600_000);
+const MINUTE: i64 = 60_000;
+
+fn local(minutes: i64) -> LocalDateTime {
+    LocalDateTime::from_millis(1_767_650_400_000 + minutes * MINUTE)
+}
+
+struct TestDb {
+    pool: db::Pool,
+    _dir: TempDir,
+}
+
+macro_rules! write {
+    ($db:expr, $function:path $(, $arg:expr)* $(,)?) => {{
+        let mut tx = db::write_tx(&$db.pool).await.unwrap();
+        let result = $function(&mut tx $(, $arg)*).await.unwrap();
+        tx.commit().await.unwrap();
+        result
+    }};
+}
+
+impl TestDb {
+    async fn new() -> Self {
+        let dir = tempfile::tempdir().unwrap();
+        let pool = db::connect(&dir.path().join("test.db"), db::IfMissing::Create)
+            .await
+            .unwrap();
+        db::migrate(&pool).await.unwrap();
+        Self { pool, _dir: dir }
+    }
+
+    async fn user(&self, email: &str) -> UserId {
+        let email = Email::parse(email).unwrap();
+        let hash = "$argon2id$v=19$m=8,t=1,p=1$c2FsdHNhbHQ$aGFzaGhhc2hoYXNoaGFzaA";
+        match write!(self, db::users::create, &email, hash, NOW) {
+            db::users::NewUser::Created(user) => user,
+            db::users::NewUser::EmailTaken => panic!("{email} is taken"),
+        }
+    }
+
+    async fn exercise(&self, user: UserId, name: &str) -> ExerciseId {
+        let name = ExerciseName::parse(name).unwrap();
+        match write!(self, exercises::create, user, &name, Kg::from_grams(1_250)) {
+            NewExercise::Created(id) => id,
+            NewExercise::NameTaken(holder) => panic!("taken by {holder:?}"),
+        }
+    }
+
+    async fn session(&self, user: UserId) -> SessionId {
+        match write!(self, sessions::create, user, NOW) {
+            NewSession::Created(id) => id,
+            NewSession::AlreadyUnfinished(id) => panic!("{id:?} is unfinished"),
+        }
+    }
+
+    async fn log(&self, user: UserId, session: SessionId) -> Log {
+        sessions::log(&self.pool, user, session)
+            .await
+            .unwrap()
+            .unwrap()
+    }
+
+    async fn add(&self, user: UserId, session: SessionId, name: &str) -> ExerciseId {
+        let exercise = self.exercise(user, name).await;
+        write!(self, session_exercises::add, user, session, exercise).unwrap();
+        exercise
+    }
+
+    async fn set_ids(&self, user: UserId, session: SessionId) -> Vec<SetId> {
+        let log = self.log(user, session).await;
+        let sets = log.exercises.into_iter().flat_map(|exercise| exercise.sets);
+        sets.map(|set| set.id).collect()
+    }
+
+    async fn names(&self, user: UserId, session: SessionId) -> Vec<String> {
+        let log = self.log(user, session).await;
+        log.exercises.into_iter().map(|found| found.name).collect()
+    }
+
+    async fn done(&self, user: UserId, session: SessionId) -> Vec<Done> {
+        let log = self.log(user, session).await;
+        let sets = log.exercises.into_iter().flat_map(|exercise| exercise.sets);
+        sets.map(|set| set.done).collect()
+    }
+
+    async fn save(&self, user: UserId, set: SetId, done: Done, at: LocalDateTime) {
+        write!(self, sets::save, user, set, done, at).unwrap();
+    }
+}
+
+fn did(load_kg: i64, reps: u16, rpe: u8) -> Done {
+    Done {
+        load: Kg::from_grams(load_kg * 1_000),
+        reps: Some(reps),
+        rpe: Rpe::from_tenths(rpe),
+    }
+}
+
+fn only_load(load_kg: i64) -> Done {
+    Done {
+        load: Kg::from_grams(load_kg * 1_000),
+        ..Done::EMPTY
+    }
+}
+
+#[tokio::test]
+async fn a_new_session_is_ad_hoc_empty_and_not_started() {
+    let db = TestDb::new().await;
+    let me = db.user("me@example.com").await;
+
+    let id = db.session(me).await;
+
+    let log = db.log(me, id).await;
+    assert_eq!(log.session.name, AD_HOC_NAME);
+    assert_eq!(log.session.status, Status::NotStarted);
+    assert_eq!(log.exercises, []);
+}
+
+#[tokio::test]
+async fn a_second_unfinished_session_is_refused_until_the_first_is_finished() {
+    let db = TestDb::new().await;
+    let me = db.user("me@example.com").await;
+    let first = db.session(me).await;
+    db.add(me, first, "Squat").await;
+
+    assert_eq!(
+        write!(db, sessions::create, me, NOW),
+        NewSession::AlreadyUnfinished(first)
+    );
+
+    let set = db.set_ids(me, first).await[0];
+    db.save(me, set, did(100, 5, 80), local(0)).await;
+    assert_eq!(
+        write!(db, sessions::finish, me, first, local(30)),
+        Finished::Finished
+    );
+    assert!(matches!(
+        write!(db, sessions::create, me, NOW),
+        NewSession::Created(second) if second != first
+    ));
+}
+
+#[tokio::test]
+async fn two_racing_creates_make_one_unfinished_session() {
+    let db = TestDb::new().await;
+    let me = db.user("me@example.com").await;
+    let mut first = db::write_tx(&db.pool).await.unwrap();
+    let racing = {
+        let pool = db.pool.clone();
+        tokio::spawn(async move {
+            let mut second = db::write_tx(&pool).await.unwrap();
+            let created = sessions::create(&mut second, me, NOW).await.unwrap();
+            second.commit().await.unwrap();
+            created
+        })
+    };
+
+    let won = sessions::create(&mut first, me, NOW).await.unwrap();
+    first.commit().await.unwrap();
+    let lost = racing.await.unwrap();
+
+    let NewSession::Created(id) = won else {
+        panic!("the first transaction lost: {won:?}");
+    };
+    assert_eq!(lost, NewSession::AlreadyUnfinished(id));
+}
+
+#[tokio::test]
+async fn the_database_itself_refuses_a_second_unfinished_session() {
+    let db = TestDb::new().await;
+    let me = db.user("me@example.com").await;
+    db.session(me).await;
+
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "bypasses `db` on purpose: the database must refuse this by itself"
+    )]
+    let inserted = sqlx::query("INSERT INTO sessions (user_id, created_at) VALUES (?, ?)")
+        .bind(me.get())
+        .bind(NOW.unix_millis())
+        .execute(&db.pool)
+        .await;
+
+    let error = inserted.unwrap_err();
+    assert!(
+        error
+            .as_database_error()
+            .is_some_and(sqlx::error::DatabaseError::is_unique_violation),
+        "{error}"
+    );
+}
+
+#[tokio::test]
+async fn a_deleted_session_doesnt_count_as_unfinished() {
+    let db = TestDb::new().await;
+    let me = db.user("me@example.com").await;
+    let deleted = db.session(me).await;
+
+    assert!(write!(db, sessions::delete, me, deleted, NOW));
+
+    assert!(sessions::unfinished(&db.pool, me).await.unwrap().is_none());
+    db.session(me).await;
+}
+
+#[tokio::test]
+async fn an_added_exercise_gets_one_empty_set_with_no_targets() {
+    let db = TestDb::new().await;
+    let me = db.user("me@example.com").await;
+    let session = db.session(me).await;
+
+    let squat = db.add(me, session, "Squat").await;
+
+    let log = db.log(me, session).await;
+    let [added] = log.exercises.as_slice() else {
+        panic!("{log:?}");
+    };
+    assert_eq!(added.exercise, squat);
+    assert_eq!(added.name, "Squat");
+    assert_eq!(added.load_step, Kg::from_grams(1_250));
+    let [set] = added.sets.as_slice() else {
+        panic!("{added:?}");
+    };
+    assert_eq!(set.targets, Targets::EMPTY);
+    assert!(!set.is_extra);
+    assert_eq!(set.done, Done::EMPTY);
+    assert_eq!(set.logged, None);
+}
+
+#[tokio::test]
+async fn an_added_set_copies_the_type_and_targets_of_the_one_before() {
+    let db = TestDb::new().await;
+    let me = db.user("me@example.com").await;
+    let session = db.session(me).await;
+    db.add(me, session, "Squat").await;
+    let exercise = db.log(me, session).await.exercises[0].id;
+    let first = db.set_ids(me, session).await[0];
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "ad hoc Sets have no targets, and only Sessions from Workouts (#36) copy some in"
+    )]
+    sqlx::query(
+        "UPDATE sets SET set_type = 'backoff', target_reps_min = 4, target_reps_max = 6,
+            target_rpe_x10 = 80, target_backoff_pct = 85
+        WHERE id = ?",
+    )
+    .bind(first.get())
+    .execute(&db.pool)
+    .await
+    .unwrap();
+    db.save(me, first, did(100, 5, 80), local(0)).await;
+
+    write!(db, sets::add, me, exercise).unwrap();
+
+    let log = db.log(me, session).await;
+    let [_, added] = log.exercises[0].sets.as_slice() else {
+        panic!("{log:?}");
+    };
+    assert_eq!(
+        added.targets,
+        Targets::Backoff {
+            reps: RepRange::new(NonZeroU8::new(4), NonZeroU8::new(6)).unwrap(),
+            rpe: Rpe::from_tenths(80),
+            percent: NonZeroU8::new(85),
+        }
+    );
+    assert_eq!(added.done, Done::EMPTY);
+}
+
+#[tokio::test]
+async fn a_set_is_stamped_when_it_first_has_reps_and_keeps_that_time() {
+    let db = TestDb::new().await;
+    let me = db.user("me@example.com").await;
+    let session = db.session(me).await;
+    db.add(me, session, "Squat").await;
+    let set = db.set_ids(me, session).await[0];
+    let logged = || async { db.log(me, session).await.exercises[0].sets[0].logged };
+
+    db.save(me, set, only_load(100), local(0)).await;
+    assert_eq!(logged().await, None, "a Load alone isn't filled in");
+
+    db.save(me, set, did(100, 0, 80), local(1)).await;
+    assert_eq!(logged().await, Some(local(1)), "0 reps is filled in");
+
+    db.save(me, set, did(100, 5, 90), local(5)).await;
+    assert_eq!(logged().await, Some(local(1)));
+    assert_eq!(db.done(me, session).await, [did(100, 5, 90)]);
+
+    db.save(me, set, only_load(100), local(6)).await;
+    assert_eq!(logged().await, None);
+}
+
+#[tokio::test]
+async fn start_keeps_the_first_start() {
+    let db = TestDb::new().await;
+    let me = db.user("me@example.com").await;
+    let session = db.session(me).await;
+
+    assert!(write!(db, sessions::start, me, session, local(0)));
+    assert!(write!(db, sessions::start, me, session, local(10)));
+
+    assert_eq!(
+        db.log(me, session).await.session.status,
+        Status::InProgress { started: local(0) }
+    );
+}
+
+#[tokio::test]
+async fn finish_drops_empty_sets_and_the_exercises_left_without_any() {
+    let db = TestDb::new().await;
+    let me = db.user("me@example.com").await;
+    let session = db.session(me).await;
+    db.add(me, session, "Squat").await;
+    db.add(me, session, "Bench Press").await;
+    db.add(me, session, "Deadlift").await;
+    let squat = db.log(me, session).await.exercises[0].id;
+    write!(db, sets::add, me, squat).unwrap();
+    let ids = db.set_ids(me, session).await;
+    write!(db, sessions::start, me, session, local(0));
+    db.save(me, ids[0], did(100, 5, 80), local(10)).await;
+    db.save(me, ids[1], only_load(100), local(12)).await;
+    db.save(me, ids[3], did(180, 3, 90), local(40)).await;
+
+    assert_eq!(
+        write!(db, sessions::finish, me, session, local(60)),
+        Finished::Finished
+    );
+
+    let log = db.log(me, session).await;
+    assert_eq!(
+        log.session.status,
+        Status::Finished {
+            started: local(0),
+            ended: local(60),
+        }
+    );
+    assert_eq!(db.names(me, session).await, ["Squat", "Deadlift"]);
+    assert_eq!(
+        db.done(me, session).await,
+        [did(100, 5, 80), did(180, 3, 90)]
+    );
+}
+
+#[tokio::test]
+async fn finishing_without_start_starts_at_the_first_filled_in_set() {
+    let db = TestDb::new().await;
+    let me = db.user("me@example.com").await;
+    let session = db.session(me).await;
+    db.add(me, session, "Squat").await;
+    db.add(me, session, "Bench Press").await;
+    let ids = db.set_ids(me, session).await;
+    db.save(me, ids[1], did(80, 8, 80), local(5)).await;
+    db.save(me, ids[0], did(100, 5, 80), local(20)).await;
+
+    write!(db, sessions::finish, me, session, local(30));
+
+    assert_eq!(
+        db.log(me, session).await.session.status,
+        Status::Finished {
+            started: local(5),
+            ended: local(30),
+        }
+    );
+}
+
+#[tokio::test]
+async fn a_session_never_ends_before_it_starts() {
+    let db = TestDb::new().await;
+    let me = db.user("me@example.com").await;
+    let session = db.session(me).await;
+    db.add(me, session, "Squat").await;
+    let set = db.set_ids(me, session).await[0];
+    db.save(me, set, did(100, 5, 80), local(0)).await;
+    write!(db, sessions::start, me, session, local(20));
+
+    write!(db, sessions::finish, me, session, local(0));
+
+    assert_eq!(
+        db.log(me, session).await.session.status,
+        Status::Finished {
+            started: local(20),
+            ended: local(20),
+        }
+    );
+}
+
+#[tokio::test]
+async fn a_session_with_nothing_filled_in_cant_finish() {
+    let db = TestDb::new().await;
+    let me = db.user("me@example.com").await;
+    let session = db.session(me).await;
+    db.add(me, session, "Squat").await;
+    let set = db.set_ids(me, session).await[0];
+    write!(db, sessions::start, me, session, local(0));
+    db.save(me, set, only_load(100), local(1)).await;
+
+    assert_eq!(
+        write!(db, sessions::finish, me, session, local(30)),
+        Finished::NothingFilledIn
+    );
+
+    let log = db.log(me, session).await;
+    assert_eq!(log.session.status, Status::InProgress { started: local(0) });
+    assert_eq!(db.done(me, session).await, [only_load(100)]);
+    assert_eq!(
+        write!(db, sessions::finish, me, session, local(30)),
+        Finished::NothingFilledIn
+    );
+}
+
+#[tokio::test]
+async fn a_finished_session_cant_start_or_finish_again() {
+    let db = TestDb::new().await;
+    let me = db.user("me@example.com").await;
+    let session = db.session(me).await;
+    db.add(me, session, "Squat").await;
+    let set = db.set_ids(me, session).await[0];
+    db.save(me, set, did(100, 5, 80), local(0)).await;
+    write!(db, sessions::finish, me, session, local(30));
+
+    assert!(!write!(db, sessions::start, me, session, local(40)));
+    assert_eq!(
+        write!(db, sessions::finish, me, session, local(40)),
+        Finished::NotFound
+    );
+}
+
+#[tokio::test]
+async fn summaries_count_filled_in_sets_and_know_the_last_one() {
+    let db = TestDb::new().await;
+    let me = db.user("me@example.com").await;
+    assert_eq!(sessions::unfinished(&db.pool, me).await.unwrap(), None);
+    assert_eq!(sessions::last_finished(&db.pool, me).await.unwrap(), None);
+    let first = db.session(me).await;
+    db.add(me, first, "Squat").await;
+    let set = db.set_ids(me, first).await[0];
+    db.save(me, set, did(100, 5, 80), local(10)).await;
+    write!(db, sessions::finish, me, first, local(30));
+    let second = db.session(me).await;
+    db.add(me, second, "Front Squat").await;
+    db.add(me, second, "Bench Press").await;
+    let ids = db.set_ids(me, second).await;
+    write!(db, sessions::start, me, second, local(100));
+    db.save(me, ids[0], did(100, 5, 80), local(110)).await;
+
+    let unfinished = sessions::unfinished(&db.pool, me).await.unwrap().unwrap();
+    assert_eq!(unfinished.session.id, second);
+    assert_eq!(unfinished.session.name, AD_HOC_NAME);
+    assert_eq!(
+        unfinished.session.status,
+        Status::InProgress {
+            started: local(100)
+        }
+    );
+    assert_eq!((unfinished.filled_in, unfinished.sets), (1, 2));
+    assert_eq!(unfinished.last_logged, Some(local(110)));
+
+    let last = sessions::last_finished(&db.pool, me)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(last.session.id, first);
+    assert_eq!((last.filled_in, last.sets), (1, 1));
+}
+
+#[tokio::test]
+async fn session_exercises_move_one_place_and_stop_at_the_ends() {
+    let db = TestDb::new().await;
+    let me = db.user("me@example.com").await;
+    let session = db.session(me).await;
+    for name in ["A", "Gap", "B", "C"] {
+        db.add(me, session, name).await;
+    }
+    let ids: Vec<_> = db
+        .log(me, session)
+        .await
+        .exercises
+        .iter()
+        .map(|e| e.id)
+        .collect();
+    let (a, gap, c) = (ids[0], ids[1], ids[3]);
+    assert!(write!(db, session_exercises::remove, me, gap));
+
+    for (moved, direction, order) in [
+        (a, Direction::Down, ["B", "A", "C"]),
+        (a, Direction::Down, ["B", "C", "A"]),
+        (a, Direction::Down, ["B", "C", "A"]),
+        (c, Direction::Up, ["C", "B", "A"]),
+        (c, Direction::Up, ["C", "B", "A"]),
+    ] {
+        assert!(write!(db, session_exercises::shift, me, moved, direction));
+        assert_eq!(db.names(me, session).await, order);
+    }
+}
+
+#[tokio::test]
+async fn swapping_changes_the_exercise_and_keeps_the_sets() {
+    let db = TestDb::new().await;
+    let me = db.user("me@example.com").await;
+    let session = db.session(me).await;
+    db.add(me, session, "Squat").await;
+    let exercise = db.log(me, session).await.exercises[0].id;
+    let set = db.set_ids(me, session).await[0];
+    db.save(me, set, did(100, 5, 80), local(0)).await;
+    let front_squat = db.exercise(me, "Front Squat").await;
+    let archived = db.exercise(me, "Good Morning").await;
+    write!(db, exercises::archive, me, archived, NOW);
+
+    assert!(write!(
+        db,
+        session_exercises::swap,
+        me, exercise, front_squat
+    ));
+    assert!(!write!(db, session_exercises::swap, me, exercise, archived));
+
+    assert_eq!(db.names(me, session).await, ["Front Squat"]);
+    assert_eq!(db.done(me, session).await, [did(100, 5, 80)]);
+}
+
+#[tokio::test]
+async fn an_archived_exercise_cant_be_added() {
+    let db = TestDb::new().await;
+    let me = db.user("me@example.com").await;
+    let session = db.session(me).await;
+    let archived = db.exercise(me, "Good Morning").await;
+    write!(db, exercises::archive, me, archived, NOW);
+
+    assert_eq!(
+        write!(db, session_exercises::add, me, session, archived),
+        None
+    );
+}
+
+#[tokio::test]
+async fn an_exercise_in_a_session_is_archived_not_deleted_even_once_the_session_is() {
+    let db = TestDb::new().await;
+    let me = db.user("me@example.com").await;
+    let session = db.session(me).await;
+    let squat = db.add(me, session, "Squat").await;
+    write!(db, sessions::delete, me, session, NOW);
+
+    assert!(write!(db, exercises::is_in_use, me, squat));
+    assert_eq!(
+        write!(db, exercises::remove, me, squat, NOW),
+        Removed::Archived
+    );
+}
+
+#[tokio::test]
+async fn removing_its_last_session_exercise_frees_an_exercise() {
+    let db = TestDb::new().await;
+    let me = db.user("me@example.com").await;
+    let session = db.session(me).await;
+    let squat = db.add(me, session, "Squat").await;
+    let exercise = db.log(me, session).await.exercises[0].id;
+
+    assert!(write!(db, session_exercises::remove, me, exercise));
+
+    assert_eq!(
+        write!(db, exercises::remove, me, squat, NOW),
+        Removed::Deleted
+    );
+}
+
+#[tokio::test]
+async fn a_deleted_finished_session_is_invisible() {
+    let db = TestDb::new().await;
+    let me = db.user("me@example.com").await;
+    let session = db.session(me).await;
+    db.add(me, session, "Squat").await;
+    let set = db.set_ids(me, session).await[0];
+    db.save(me, set, did(100, 5, 80), local(0)).await;
+    write!(db, sessions::finish, me, session, local(30));
+
+    assert!(write!(db, sessions::delete, me, session, NOW));
+
+    assert_eq!(sessions::log(&db.pool, me, session).await.unwrap(), None);
+    assert_eq!(sessions::last_finished(&db.pool, me).await.unwrap(), None);
+}
+
+#[tokio::test]
+async fn a_deleted_unfinished_session_and_everything_in_it_is_invisible() {
+    let db = TestDb::new().await;
+    let me = db.user("me@example.com").await;
+    let session = db.session(me).await;
+    db.add(me, session, "Squat").await;
+    let log = db.log(me, session).await;
+    let exercise = log.exercises[0].id;
+    let set = log.exercises[0].sets[0].id;
+    db.save(me, set, did(100, 5, 80), local(0)).await;
+    let bench = db.exercise(me, "Bench Press").await;
+
+    assert!(write!(db, sessions::delete, me, session, NOW));
+
+    assert_eq!(sessions::log(&db.pool, me, session).await.unwrap(), None);
+    assert_eq!(sessions::unfinished(&db.pool, me).await.unwrap(), None);
+    assert!(!write!(db, sessions::start, me, session, local(1)));
+    assert_eq!(
+        write!(db, sessions::finish, me, session, local(1)),
+        Finished::NotFound
+    );
+    assert!(!write!(db, sessions::delete, me, session, NOW));
+    assert_eq!(write!(db, session_exercises::add, me, session, bench), None);
+    assert!(!write!(db, session_exercises::swap, me, exercise, bench));
+    assert!(!write!(
+        db,
+        session_exercises::shift,
+        me,
+        exercise,
+        Direction::Down
+    ));
+    assert!(!write!(db, session_exercises::remove, me, exercise));
+    assert_eq!(write!(db, sets::add, me, exercise), None);
+    assert_eq!(
+        write!(db, sets::save, me, set, did(1, 1, 80), local(1)),
+        None
+    );
+}
+
+#[tokio::test]
+async fn another_user_cant_see_or_change_a_session() {
+    let db = TestDb::new().await;
+    let me = db.user("me@example.com").await;
+    let you = db.user("you@example.com").await;
+    let mine = db.session(me).await;
+    let squat = db.add(me, mine, "Squat").await;
+    let log = db.log(me, mine).await;
+    let exercise = log.exercises[0].id;
+    let set = log.exercises[0].sets[0].id;
+    db.save(me, set, did(100, 5, 80), local(0)).await;
+    let before = db.log(me, mine).await;
+    let yours = db.session(you).await;
+    let dip = db.add(you, yours, "Dip").await;
+    let your_exercise = db.log(you, yours).await.exercises[0].id;
+
+    assert_eq!(sessions::log(&db.pool, you, mine).await.unwrap(), None);
+    assert_eq!(
+        sessions::unfinished(&db.pool, you)
+            .await
+            .unwrap()
+            .map(|found| found.session.id),
+        Some(yours)
+    );
+    assert!(!write!(db, sessions::start, you, mine, local(1)));
+    assert_eq!(
+        write!(db, sessions::finish, you, mine, local(1)),
+        Finished::NotFound
+    );
+    assert!(!write!(db, sessions::delete, you, mine, NOW));
+    assert_eq!(write!(db, session_exercises::add, you, mine, dip), None);
+    assert_eq!(write!(db, session_exercises::add, you, yours, squat), None);
+    assert!(!write!(db, session_exercises::swap, you, exercise, dip));
+    assert!(!write!(
+        db,
+        session_exercises::swap,
+        you, your_exercise, squat
+    ));
+    assert!(!write!(
+        db,
+        session_exercises::shift,
+        you,
+        exercise,
+        Direction::Down
+    ));
+    assert!(!write!(db, session_exercises::remove, you, exercise));
+    assert_eq!(write!(db, sets::add, you, exercise), None);
+    assert_eq!(
+        write!(db, sets::save, you, set, did(1, 1, 80), local(1)),
+        None
+    );
+    assert!(!write!(db, exercises::is_in_use, you, squat));
+
+    assert_eq!(db.log(me, mine).await, before);
+}

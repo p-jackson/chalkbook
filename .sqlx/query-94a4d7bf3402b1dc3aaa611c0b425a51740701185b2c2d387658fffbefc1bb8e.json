@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "DELETE FROM sets WHERE user_id = ?1 AND reps IS NULL AND session_exercise_id IN (\n            SELECT id FROM session_exercises WHERE user_id = ?1 AND session_id = ?2\n        )",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": []
+  },
+  "hash": "94a4d7bf3402b1dc3aaa611c0b425a51740701185b2c2d387658fffbefc1bb8e"
+}

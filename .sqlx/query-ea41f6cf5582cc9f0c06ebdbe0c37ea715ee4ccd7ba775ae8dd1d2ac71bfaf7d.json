@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE sessions SET started_local = coalesce(started_local, ?)\n        WHERE user_id = ? AND id = ? AND ended_local IS NULL AND deleted_at IS NULL",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": []
+  },
+  "hash": "ea41f6cf5582cc9f0c06ebdbe0c37ea715ee4ccd7ba775ae8dd1d2ac71bfaf7d"
+}
