@@ -322,6 +322,11 @@ pub const ALL: &[Named] = &[
         build: in_progress,
     },
     Named {
+        name: "session-history",
+        description: "session-in-progress plus the ad hoc Session `last-month`, finished 10 days ago in December: three Bench Press Sets",
+        build: history,
+    },
+    Named {
         name: "session-left-open",
         description: "a user with the Exercises of finished-session and the ad hoc Session `today`, started 6 hours ago: Squat with two Sets filled in, the last 5 hours ago, and one empty",
         build: left_open,
@@ -423,7 +428,31 @@ fn finished_yesterday(fixture: Fixture) -> Fixture {
 }
 
 fn in_progress(now: Instant, user: &str) -> Fixture {
-    finished_yesterday(exercises_for_sessions(now, user)).session(
+    started_today(finished_yesterday(exercises_for_sessions(now, user)))
+}
+
+fn history(now: Instant, user: &str) -> Fixture {
+    let ten_days_ago = |minutes: i64| 10 * MINUTES_IN_A_DAY + minutes;
+    let last_month = exercises_for_sessions(now, user).session(
+        "last-month",
+        SessionState::Finished {
+            started: ten_days_ago(90),
+            ended: ten_days_ago(30),
+        },
+        vec![(
+            "Bench Press",
+            vec![
+                Some((done(80_000, 8, 75), ten_days_ago(80))),
+                Some((done(80_000, 8, 80), ten_days_ago(65))),
+                Some((done(80_000, 7, 90), ten_days_ago(50))),
+            ],
+        )],
+    );
+    started_today(finished_yesterday(last_month))
+}
+
+fn started_today(fixture: Fixture) -> Fixture {
+    fixture.session(
         "today",
         SessionState::InProgress { started: 30 },
         vec![

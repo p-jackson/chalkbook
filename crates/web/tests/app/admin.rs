@@ -7,7 +7,7 @@ use topcoat::router::StatusCode;
 
 use crate::support::{TestApp, TestClient};
 
-fn chalkbook(app: &TestApp, args: &[&str], stdin: &str) -> Output {
+pub(crate) fn chalkbook(app: &TestApp, args: &[&str], stdin: &str) -> Output {
     let mut child = Command::new(env!("CARGO_BIN_EXE_chalkbook"))
         .args(args)
         .env("DATABASE_PATH", app.database_path())
@@ -24,7 +24,7 @@ fn chalkbook(app: &TestApp, args: &[&str], stdin: &str) -> Output {
     output
 }
 
-fn stderr(output: &Output) -> String {
+pub(crate) fn stderr(output: &Output) -> String {
     String::from_utf8_lossy(&output.stderr).into_owned()
 }
 

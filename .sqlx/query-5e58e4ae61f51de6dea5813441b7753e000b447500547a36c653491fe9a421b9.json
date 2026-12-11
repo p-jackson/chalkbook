@@ -1,0 +1,83 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT sessions.id AS \"id!\", workouts.name AS \"workout_name?\",\n            sessions.started_local, sessions.ended_local,\n            (\n                SELECT count(*) FROM sets JOIN session_exercises AS se\n                    ON se.id = sets.session_exercise_id AND se.user_id = sets.user_id\n                WHERE se.session_id = sessions.id AND se.user_id = sessions.user_id\n                    AND sets.reps IS NOT NULL\n            ) AS \"filled_in!: i64\",\n            (\n                SELECT count(*) FROM sets JOIN session_exercises AS se\n                    ON se.id = sets.session_exercise_id AND se.user_id = sets.user_id\n                WHERE se.session_id = sessions.id AND se.user_id = sessions.user_id\n            ) AS \"sets!: i64\",\n            (\n                SELECT max(sets.logged_local) FROM sets JOIN session_exercises AS se\n                    ON se.id = sets.session_exercise_id AND se.user_id = sets.user_id\n                WHERE se.session_id = sessions.id AND se.user_id = sessions.user_id\n            ) AS \"last_logged?: i64\"\n        FROM sessions\n        LEFT JOIN workouts\n            ON workouts.id = sessions.workout_id AND workouts.user_id = sessions.user_id\n        WHERE sessions.user_id = ? AND sessions.deleted_at IS NULL\n        ORDER BY sessions.ended_local IS NULL DESC, sessions.started_local DESC,\n            sessions.id DESC",
+  "describe": {
+    "columns": [
+      {
+        "name": "id!",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "sessions",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "name": "workout_name?",
+        "ordinal": 1,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "workouts",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "name": "started_local",
+        "ordinal": 2,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "sessions",
+            "name": "started_local"
+          }
+        }
+      },
+      {
+        "name": "ended_local",
+        "ordinal": 3,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "sessions",
+            "name": "ended_local"
+          }
+        }
+      },
+      {
+        "name": "filled_in!: i64",
+        "ordinal": 4,
+        "type_info": "Integer",
+        "origin": "Expression"
+      },
+      {
+        "name": "sets!: i64",
+        "ordinal": 5,
+        "type_info": "Integer",
+        "origin": "Expression"
+      },
+      {
+        "name": "last_logged?: i64",
+        "ordinal": 6,
+        "type_info": "Integer",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false,
+      true,
+      true,
+      true,
+      false,
+      false,
+      true
+    ]
+  },
+  "hash": "5e58e4ae61f51de6dea5813441b7753e000b447500547a36c653491fe9a421b9"
+}

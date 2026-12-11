@@ -1,3 +1,10 @@
+use super::super::{after_change_href, parent, requested_log, session_id, tab};
+use crate::{
+    auth::require_user,
+    exercise_picker::{PickForm, Picked, exercise_picker, pick},
+    pool,
+    shell::shell,
+};
 use topcoat::{
     Result,
     context::Cx,
@@ -8,15 +15,6 @@ use topcoat::{
     },
     view::{View, view},
 };
-use ui::shell::Tab;
-
-use super::super::{parent, requested_log, session_href, session_id};
-use crate::{
-    auth::require_user,
-    exercise_picker::{PickForm, Picked, exercise_picker, pick},
-    pool,
-    shell::shell,
-};
 
 #[page]
 pub(crate) async fn add_exercise_page(cx: &Cx) -> Result<impl View> {
@@ -25,7 +23,7 @@ pub(crate) async fn add_exercise_page(cx: &Cx) -> Result<impl View> {
     Ok(view! {
         shell(
             title: "Add exercise",
-            tab: Tab::Today,
+            tab: tab(&log),
             parent: Some(parent(cx, &log)),
             exercise_picker(
                 search: href!(add_exercise_page, session_id: id).resolve(cx),
@@ -38,7 +36,8 @@ pub(crate) async fn add_exercise_page(cx: &Cx) -> Result<impl View> {
 #[route(POST)]
 async fn add_exercise(cx: &Cx, Form(form): Form<PickForm>) -> Result<SeeOther> {
     let user = require_user(cx).await?;
-    let session = requested_log(cx).await?.session.id;
+    let log = requested_log(cx).await?;
+    let session = log.session.id;
     let mut tx = db::write_tx(pool(cx)).await?;
     let exercise = match pick(&mut tx, user, form).await? {
         Picked::Exercise(exercise) => exercise,
@@ -50,5 +49,5 @@ async fn add_exercise(cx: &Cx, Form(form): Form<PickForm>) -> Result<SeeOther> {
     let added = db::session_exercises::add(&mut tx, user, session, exercise).await?;
     added.ok_or_not_found()?;
     tx.commit().await?;
-    Ok(see_other(session_href(cx, session)))
+    Ok(see_other(after_change_href(cx, &log)))
 }

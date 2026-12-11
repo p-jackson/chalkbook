@@ -10,7 +10,7 @@ use domain::{
     account::Email,
     clock::{self, Clock},
     invite::{INVITE_LIFETIME, InviteCode},
-    model::UserId,
+    model::{SessionId, UserId},
 };
 use tokio::net::TcpListener;
 use topcoat::asset::AssetBundle;
@@ -32,6 +32,8 @@ enum Command {
     Invite(InviteCommand),
     #[command(subcommand, about = "Reset a user's password, or delete them")]
     User(UserCommand),
+    #[command(subcommand, about = "Bring back a deleted Session")]
+    Session(SessionCommand),
     #[cfg(feature = "test-support")]
     #[command(
         subcommand,
@@ -73,6 +75,19 @@ enum UserCommand {
     Delete {
         #[arg(help = "The email they signed up with")]
         email: String,
+        #[command(flatten)]
+        database: ExistingDatabase,
+    },
+}
+
+#[derive(Subcommand)]
+enum SessionCommand {
+    #[command(
+        about = "Restore a Session its user deleted in the last 30 days. Refused if it's unfinished and they have another unfinished Session"
+    )]
+    Restore {
+        #[arg(help = "The Session's id, from its `/sessions/<id>` URL")]
+        id: i64,
         #[command(flatten)]
         database: ExistingDatabase,
     },
@@ -199,6 +214,9 @@ pub async fn run() -> anyhow::Result<()> {
         Command::User(UserCommand::Delete { email, database }) => {
             delete_user(&database, &email).await
         }
+        Command::Session(SessionCommand::Restore { id, database }) => {
+            restore_session(&database, SessionId::new(id)).await
+        }
         #[cfg(feature = "test-support")]
         Command::Fixtures(FixturesCommand::Load { name, db, user }) => {
             load_fixture(&name, &db, &user).await
@@ -245,6 +263,35 @@ async fn delete_user(database: &ExistingDatabase, email: &str) -> anyhow::Result
         "Deleted {email} and everything they owned"
     )?;
     Ok(())
+}
+
+async fn restore_session(database: &ExistingDatabase, session: SessionId) -> anyhow::Result<()> {
+    let pool = database.open().await?;
+    let id = session.get();
+    let user = db::sessions::deleted_owner(&pool, session)
+        .await?
+        .with_context(|| {
+            format!("there's no deleted Session {id}: it was never deleted, or was purged")
+        })?;
+    let email = db::users::email(&pool, user).await?.unwrap_or_default();
+    let mut tx = db::write_tx(&pool).await?;
+    let restored = db::sessions::restore(&mut tx, user, session).await?;
+    tx.commit().await?;
+    pool.close().await;
+    match restored {
+        db::sessions::Restored::Restored => {
+            writeln!(io::stdout().lock(), "Restored Session {id} of {email}")?;
+            Ok(())
+        }
+        db::sessions::Restored::AlreadyUnfinished(other) => anyhow::bail!(
+            "Session {id} is unfinished, and {email} already has the unfinished Session {}: \
+             they must finish or delete that one first",
+            other.get()
+        ),
+        db::sessions::Restored::NotDeleted => {
+            anyhow::bail!("Session {id} was restored or purged in the meantime")
+        }
+    }
 }
 
 async fn find_user(pool: &db::Pool, email: &str) -> anyhow::Result<(UserId, Email)> {
@@ -356,7 +403,10 @@ async fn serve(args: ServeArgs) -> anyhow::Result<()> {
     let addr: SocketAddr = listener.local_addr()?;
     tracing::info!("listening on http://{addr}");
 
-    topcoat::serve(listener, crate::router(pool.clone(), args.clock(), assets)).await?;
+    let clock = args.clock();
+    let purging = tokio::spawn(crate::purge::every_day(pool.clone(), clock.clone()));
+    topcoat::serve(listener, crate::router(pool.clone(), clock, assets)).await?;
+    purging.abort();
     pool.close().await;
     Ok(())
 }

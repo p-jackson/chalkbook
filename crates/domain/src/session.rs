@@ -1,6 +1,7 @@
 use std::time::Duration;
 
 use crate::{
+    clock,
     model::{ExerciseId, Instant, Kg, LocalDateTime, Rpe, SessionExerciseId, SessionId, SetId},
     planned_set::Targets,
 };
@@ -14,6 +15,9 @@ pub const MAX_REPS: u16 = 999;
 /// How long after its last Set an unfinished Session counts as
 /// [left open](left_open).
 pub const LEFT_OPEN_AFTER: Duration = Duration::from_hours(3);
+
+/// How long a deleted Session can still be restored before it's gone for good.
+pub const PURGE_AFTER: Duration = Duration::from_hours(30 * 24);
 
 /// The furthest a browser's clock is from UTC, in minutes either side.
 pub const MAX_UTC_OFFSET_MINUTES: i64 = 14 * 60;
@@ -177,11 +181,30 @@ pub fn next_set(log: &Log, set: SetId) -> Option<SetId> {
     sets.next()
 }
 
+/// Sessions deleted before this, [`PURGE_AFTER`] ago at `now`, are purged.
+pub fn purge_cutoff(now: Instant) -> Instant {
+    clock::before(now, PURGE_AFTER)
+}
+
 const MINUTE_MILLIS: i64 = 60_000;
 const DAY_MILLIS: i64 = 24 * 60 * MINUTE_MILLIS;
 const WEEKDAYS: [&str; 7] = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 const MONTHS: [&str; 12] = [
     "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
+];
+const MONTH_NAMES: [&str; 12] = [
+    "January",
+    "February",
+    "March",
+    "April",
+    "May",
+    "June",
+    "July",
+    "August",
+    "September",
+    "October",
+    "November",
+    "December",
 ];
 
 /// A wall-clock time as `18:42`.
@@ -197,9 +220,83 @@ pub fn day(at: LocalDateTime) -> String {
         .get(usize::try_from((days + 3).rem_euclid(7)).unwrap_or(0))
         .copied()
         .unwrap_or_default();
-    let (month, day_of_month) = month_and_day(days);
+    let (_, month, day_of_month) = civil(days);
     let month = MONTHS.get(month).copied().unwrap_or_default();
     format!("{weekday} {day_of_month} {month}")
+}
+
+/// The month a wall-clock time is in, as `January 2026`.
+pub fn month(at: LocalDateTime) -> String {
+    let (year, month, _) = civil(at.millis().div_euclid(DAY_MILLIS));
+    let month = MONTH_NAMES.get(month).copied().unwrap_or_default();
+    format!("{month} {year}")
+}
+
+/// A wall-clock time as a `datetime-local` input's value: `2026-01-05T18:42`.
+pub fn datetime_input(at: LocalDateTime) -> String {
+    let (year, month, day_of_month) = civil(at.millis().div_euclid(DAY_MILLIS));
+    let minutes = at.millis().rem_euclid(DAY_MILLIS) / MINUTE_MILLIS;
+    format!(
+        "{year:04}-{:02}-{day_of_month:02}T{:02}:{:02}",
+        month + 1,
+        minutes / 60,
+        minutes % 60,
+    )
+}
+
+/// Reads a `datetime-local` input's value, `2026-01-05T18:42`, with or without
+/// seconds. `None` unless it's a real date and time from year 1 to 9999.
+pub fn parse_datetime_input(text: &str) -> Option<LocalDateTime> {
+    let (date, time) = text.trim().split_once('T')?;
+    let mut date = date.split('-');
+    let year = number(date.next()?, 4)?;
+    let month = number(date.next()?, 2)?;
+    let day_of_month = number(date.next()?, 2)?;
+    let mut time = time.split(':');
+    let hour = number(time.next()?, 2)?;
+    let minute = number(time.next()?, 2)?;
+    let second = time.next().map_or(Some(0), |second| number(second, 2))?;
+    let valid = date.next().is_none()
+        && time.next().is_none()
+        && year >= 1
+        && (1..=12).contains(&month)
+        && day_of_month >= 1
+        && day_of_month <= days_in_month(year, month)
+        && hour < 24
+        && minute < 60
+        && second < 60;
+    if !valid {
+        return None;
+    }
+    let days = days_from_civil(year, month, day_of_month);
+    let seconds = days * 86_400 + hour * 3_600 + minute * 60 + second;
+    Some(LocalDateTime::from_millis(seconds * 1_000))
+}
+
+fn number(text: &str, digits: usize) -> Option<i64> {
+    (text.len() == digits && text.bytes().all(|byte| byte.is_ascii_digit()))
+        .then(|| text.parse().ok())
+        .flatten()
+}
+
+fn days_in_month(year: i64, month: i64) -> i64 {
+    let leap = year % 4 == 0 && (year % 100 != 0 || year % 400 == 0);
+    match month {
+        2 if leap => 29,
+        2 => 28,
+        4 | 6 | 9 | 11 => 30,
+        _ => 31,
+    }
+}
+
+fn days_from_civil(year: i64, month: i64, day_of_month: i64) -> i64 {
+    let year = if month <= 2 { year - 1 } else { year };
+    let era = year.div_euclid(400);
+    let year_of_era = year - era * 400;
+    let march_based_month = (month + 9) % 12;
+    let day_of_year = (153 * march_based_month + 2) / 5 + day_of_month - 1;
+    let day_of_era = year_of_era * 365 + year_of_era / 4 - year_of_era / 100 + day_of_year;
+    era * 146_097 + day_of_era - 719_468
 }
 
 /// How long from `from` to `to`, as `1:05`. Never negative.
@@ -208,7 +305,7 @@ pub fn elapsed(from: LocalDateTime, to: LocalDateTime) -> String {
     format!("{}:{:02}", minutes / 60, minutes % 60)
 }
 
-fn month_and_day(days_since_epoch: i64) -> (usize, i64) {
+fn civil(days_since_epoch: i64) -> (i64, usize, i64) {
     let shifted = days_since_epoch + 719_468;
     let era = shifted.div_euclid(146_097);
     let day_of_era = shifted - era * 146_097;
@@ -222,7 +319,8 @@ fn month_and_day(days_since_epoch: i64) -> (usize, i64) {
     } else {
         march_based_month - 10
     };
-    (usize::try_from(month).unwrap_or(0), day_of_month)
+    let year = year_of_era + era * 400 + i64::from(month < 2);
+    (year, usize::try_from(month).unwrap_or(0), day_of_month)
 }
 
 #[cfg(test)]
@@ -399,6 +497,71 @@ mod tests {
         assert_eq!(day(at(951_782_400_000)), "Tue 29 Feb");
         assert_eq!(day(at(1_798_675_200_000)), "Thu 31 Dec");
         assert_eq!(day(at(-DAY_MILLIS)), "Wed 31 Dec");
+    }
+
+    #[test]
+    fn months_read_in_full_with_their_year() {
+        assert_eq!(month(at(MONDAY_9AM)), "January 2026");
+        assert_eq!(month(at(MONDAY_9AM - 9 * HOUR - 1)), "January 2026");
+        assert_eq!(month(at(1_767_225_600_000 - 1)), "December 2025");
+        assert_eq!(month(at(951_782_400_000)), "February 2000");
+        assert_eq!(month(at(0)), "January 1970");
+        assert_eq!(month(at(-1)), "December 1969");
+    }
+
+    #[test]
+    fn datetime_inputs_round_trip() {
+        for millis in [
+            MONDAY_9AM,
+            MONDAY_9AM + 9 * HOUR + 42 * MINUTE_MILLIS,
+            951_782_400_000,
+            1_798_675_200_000 + 23 * HOUR + 59 * MINUTE_MILLIS,
+            0,
+            -DAY_MILLIS,
+        ] {
+            let shown = datetime_input(at(millis));
+            assert_eq!(parse_datetime_input(&shown), Some(at(millis)), "{shown}");
+        }
+        assert_eq!(datetime_input(at(MONDAY_9AM)), "2026-01-05T09:00");
+        assert_eq!(datetime_input(at(951_782_400_000)), "2000-02-29T00:00");
+    }
+
+    #[test]
+    fn datetime_inputs_may_have_seconds_and_must_be_real() {
+        assert_eq!(
+            parse_datetime_input(" 2026-01-05T09:00:30 "),
+            Some(at(MONDAY_9AM + 30_000))
+        );
+        for text in [
+            "",
+            "2026-01-05",
+            "2026-01-05 09:00",
+            "2026-1-05T09:00",
+            "2026-01-05T9:00",
+            "2026-13-05T09:00",
+            "2026-00-05T09:00",
+            "2026-02-29T09:00",
+            "2026-04-31T09:00",
+            "2026-01-05T24:00",
+            "2026-01-05T09:60",
+            "2026-01-05T09:00:60",
+            "2026-01-05T09:00:00:00",
+            "0000-01-01T00:00",
+            "+2026-01-05T09:00",
+            "2026-01-05T09:0a",
+        ] {
+            assert_eq!(parse_datetime_input(text), None, "{text:?}");
+        }
+        assert!(parse_datetime_input("2024-02-29T09:00").is_some());
+    }
+
+    #[test]
+    fn sessions_are_purged_thirty_days_after_deletion() {
+        let now = Instant::from_unix_millis(MONDAY_9AM);
+        assert_eq!(
+            purge_cutoff(now),
+            Instant::from_unix_millis(MONDAY_9AM - 30 * DAY_MILLIS)
+        );
     }
 
     #[test]

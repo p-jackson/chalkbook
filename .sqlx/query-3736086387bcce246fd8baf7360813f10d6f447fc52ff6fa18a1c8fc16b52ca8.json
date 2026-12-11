@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE sets SET logged_local = ?1\n        WHERE user_id = ?2 AND id = ?3 AND logged_local IS NOT NULL AND EXISTS (\n            SELECT 1 FROM session_exercises AS se\n            JOIN sessions ON sessions.id = se.session_id AND sessions.user_id = se.user_id\n            WHERE se.id = sets.session_exercise_id AND se.user_id = ?2\n                AND sessions.deleted_at IS NULL\n        )",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": []
+  },
+  "hash": "3736086387bcce246fd8baf7360813f10d6f447fc52ff6fa18a1c8fc16b52ca8"
+}

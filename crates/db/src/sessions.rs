@@ -327,3 +327,164 @@ pub async fn delete(
     .await?;
     Ok(deleted.rows_affected() == 1)
 }
+
+/// The user's Sessions: the unfinished one first, then the finished ones, the
+/// latest start first.
+pub async fn list(pool: &Pool, user: UserId) -> Result<Vec<Summary>, Error> {
+    let user = user.get();
+    let rows = sqlx::query_as!(
+        SummaryRow,
+        r#"SELECT sessions.id AS "id!", workouts.name AS "workout_name?",
+            sessions.started_local, sessions.ended_local,
+            (
+                SELECT count(*) FROM sets JOIN session_exercises AS se
+                    ON se.id = sets.session_exercise_id AND se.user_id = sets.user_id
+                WHERE se.session_id = sessions.id AND se.user_id = sessions.user_id
+                    AND sets.reps IS NOT NULL
+            ) AS "filled_in!: i64",
+            (
+                SELECT count(*) FROM sets JOIN session_exercises AS se
+                    ON se.id = sets.session_exercise_id AND se.user_id = sets.user_id
+                WHERE se.session_id = sessions.id AND se.user_id = sessions.user_id
+            ) AS "sets!: i64",
+            (
+                SELECT max(sets.logged_local) FROM sets JOIN session_exercises AS se
+                    ON se.id = sets.session_exercise_id AND se.user_id = sets.user_id
+                WHERE se.session_id = sessions.id AND se.user_id = sessions.user_id
+            ) AS "last_logged?: i64"
+        FROM sessions
+        LEFT JOIN workouts
+            ON workouts.id = sessions.workout_id AND workouts.user_id = sessions.user_id
+        WHERE sessions.user_id = ? AND sessions.deleted_at IS NULL
+        ORDER BY sessions.ended_local IS NULL DESC, sessions.started_local DESC,
+            sessions.id DESC"#,
+        user,
+    )
+    .fetch_all(pool)
+    .await?;
+    Ok(rows.into_iter().map(Summary::from).collect())
+}
+
+/// What [`set_times`] did.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TimesChanged {
+    Saved,
+    /// The end is before the start. Nothing changed.
+    EndBeforeStart,
+    /// The user has no such finished Session.
+    NotFound,
+}
+
+/// Changes when a finished Session started and ended.
+pub async fn set_times(
+    tx: &mut WriteTx,
+    user: UserId,
+    session: SessionId,
+    started: LocalDateTime,
+    ended: LocalDateTime,
+) -> Result<TimesChanged, Error> {
+    if ended < started {
+        let found = sqlx::query_scalar!(
+            r#"SELECT id AS "id!: i64" FROM sessions
+            WHERE user_id = ? AND id = ? AND ended_local IS NOT NULL AND deleted_at IS NULL"#,
+            user.get(),
+            session.get(),
+        )
+        .fetch_optional(tx.conn())
+        .await?;
+        return Ok(match found {
+            Some(_) => TimesChanged::EndBeforeStart,
+            None => TimesChanged::NotFound,
+        });
+    }
+    let (user, session) = (user.get(), session.get());
+    let (started, ended) = (started.millis(), ended.millis());
+    let changed = sqlx::query!(
+        "UPDATE sessions SET started_local = ?, ended_local = ?
+        WHERE user_id = ? AND id = ? AND ended_local IS NOT NULL AND deleted_at IS NULL",
+        started,
+        ended,
+        user,
+        session,
+    )
+    .execute(tx.conn())
+    .await?;
+    Ok(if changed.rows_affected() == 1 {
+        TimesChanged::Saved
+    } else {
+        TimesChanged::NotFound
+    })
+}
+
+/// Removes for good, with everything in them, the Sessions of every user that
+/// were deleted before `deleted_before`. Returns how many. Only the purge task
+/// calls it, which is why it takes no `UserId`.
+pub async fn purge(tx: &mut WriteTx, deleted_before: Instant) -> Result<u64, Error> {
+    let before = deleted_before.unix_millis();
+    let purged = sqlx::query!(
+        "DELETE FROM sessions WHERE deleted_at IS NOT NULL AND deleted_at < ?",
+        before,
+    )
+    .execute(tx.conn())
+    .await?;
+    Ok(purged.rows_affected())
+}
+
+/// Who a deleted Session belongs to. Only the admin's `chalkbook session
+/// restore` calls it, knowing just the Session's id, which is why it takes no
+/// `UserId`.
+pub async fn deleted_owner(pool: &Pool, session: SessionId) -> Result<Option<UserId>, Error> {
+    let session = session.get();
+    let owner = sqlx::query_scalar!(
+        r#"SELECT user_id AS "user_id!: i64" FROM sessions
+        WHERE id = ? AND deleted_at IS NOT NULL"#,
+        session,
+    )
+    .fetch_optional(pool)
+    .await?;
+    Ok(owner.map(UserId::new))
+}
+
+/// What [`restore`] did.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Restored {
+    Restored,
+    /// It's unfinished, and the user has this other unfinished Session, and
+    /// may have only one. Nothing changed, and `tx` is still usable.
+    AlreadyUnfinished(SessionId),
+    /// The user has no such deleted Session.
+    NotDeleted,
+}
+
+/// Undoes [`delete`], unless that would give the user a second unfinished
+/// Session.
+pub async fn restore(
+    tx: &mut WriteTx,
+    user: UserId,
+    session: SessionId,
+) -> Result<Restored, Error> {
+    let (user, session) = (user.get(), session.get());
+    let restored = sqlx::query!(
+        "UPDATE sessions SET deleted_at = NULL
+        WHERE user_id = ? AND id = ? AND deleted_at IS NOT NULL",
+        user,
+        session,
+    )
+    .execute(tx.conn())
+    .await;
+    match restored {
+        Ok(done) if done.rows_affected() == 1 => Ok(Restored::Restored),
+        Ok(_) => Ok(Restored::NotDeleted),
+        Err(error) if is_unique_violation(&error) => {
+            let id = sqlx::query_scalar!(
+                r#"SELECT id AS "id!: i64" FROM sessions
+                WHERE user_id = ? AND ended_local IS NULL AND deleted_at IS NULL"#,
+                user,
+            )
+            .fetch_one(tx.conn())
+            .await?;
+            Ok(Restored::AlreadyUnfinished(SessionId::new(id)))
+        }
+        Err(error) => Err(error),
+    }
+}

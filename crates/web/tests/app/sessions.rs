@@ -8,44 +8,44 @@ use crate::support::{TestApp, TestClient, TestResponse, select};
 
 const UTC_OFFSET: &str = "780";
 
-async fn logged_in<'a>(app: &'a TestApp, handle: &fixtures::Handle) -> TestClient<'a> {
+pub(crate) async fn logged_in<'a>(app: &'a TestApp, handle: &fixtures::Handle) -> TestClient<'a> {
     let client = TestClient::logged_in(app, handle).await;
     client.set_cookie("utc_offset", UTC_OFFSET);
     client
 }
 
-fn session(handle: &fixtures::Handle, label: &str) -> SessionId {
+pub(crate) fn session(handle: &fixtures::Handle, label: &str) -> SessionId {
     let id = handle.sessions.get(label);
     SessionId::new(*id.unwrap())
 }
 
-fn exercise_id(handle: &fixtures::Handle, name: &str) -> String {
+pub(crate) fn exercise_id(handle: &fixtures::Handle, name: &str) -> String {
     let id = handle.exercises.get(name);
     id.unwrap().to_string()
 }
 
-fn session_path(id: SessionId) -> String {
+pub(crate) fn session_path(id: SessionId) -> String {
     format!("/sessions/{}", id.get())
 }
 
-async fn log(app: &TestApp, handle: &fixtures::Handle, id: SessionId) -> Log {
+pub(crate) async fn log(app: &TestApp, handle: &fixtures::Handle, id: SessionId) -> Log {
     db::sessions::log(&app.pool, handle.user_id(), id)
         .await
         .unwrap()
         .unwrap()
 }
 
-async fn set_ids(app: &TestApp, handle: &fixtures::Handle, id: SessionId) -> Vec<SetId> {
+pub(crate) async fn set_ids(app: &TestApp, handle: &fixtures::Handle, id: SessionId) -> Vec<SetId> {
     let log = log(app, handle, id).await;
     let sets = log.exercises.iter().flat_map(|exercise| &exercise.sets);
     sets.map(|set| set.id).collect()
 }
 
-fn int(value: i64) -> String {
+pub(crate) fn int(value: i64) -> String {
     format!(r#"{{"t":"i64","bits":64,"v":"{value}"}}"#)
 }
 
-async fn save_set(
+pub(crate) async fn save_set(
     client: &TestClient<'_>,
     set: SetId,
     load: i64,
@@ -63,11 +63,11 @@ async fn add_set(client: &TestClient<'_>, session_exercise: i64) -> TestResponse
     client.post_json("/rpc/add-set", &body, &[]).await
 }
 
-fn signal(id: u8, value: &str) -> String {
+pub(crate) fn signal(id: u8, value: &str) -> String {
     format!(r#"{{"t":"Signal","id":"{id:032x}","v":{value}}}"#)
 }
 
-async fn overview(client: &TestClient<'_>, session: SessionId) -> TestResponse {
+pub(crate) async fn overview(client: &TestClient<'_>, session: SessionId) -> TestResponse {
     let fields = [
         ("open", "false".to_owned()),
         ("set", int(0)),
@@ -104,7 +104,7 @@ async fn overview(client: &TestClient<'_>, session: SessionId) -> TestResponse {
         .await
 }
 
-fn box_labels(response: &TestResponse) -> Vec<String> {
+pub(crate) fn box_labels(response: &TestResponse) -> Vec<String> {
     response
         .html()
         .select(&select(r#"main button[aria-label^="Set "]"#))
@@ -112,18 +112,18 @@ fn box_labels(response: &TestResponse) -> Vec<String> {
         .collect()
 }
 
-fn one_line(response: &TestResponse, selector: &str) -> Option<String> {
+pub(crate) fn one_line(response: &TestResponse, selector: &str) -> Option<String> {
     let html = response.html();
     let found = html.select(&select(selector)).next()?;
     let words = found.text().flat_map(str::split_whitespace);
     Some(words.collect::<Vec<_>>().join(" "))
 }
 
-fn has(response: &TestResponse, selector: &str) -> bool {
+pub(crate) fn has(response: &TestResponse, selector: &str) -> bool {
     response.html().select(&select(selector)).next().is_some()
 }
 
-async fn follow(client: &TestClient<'_>, response: TestResponse) -> TestResponse {
+pub(crate) async fn follow(client: &TestClient<'_>, response: TestResponse) -> TestResponse {
     assert_eq!(response.status, StatusCode::SEE_OTHER, "{}", response.body);
     let location = response.location.unwrap();
     client.get(location.split('#').next().unwrap()).await
@@ -416,7 +416,7 @@ async fn start_then_finish_drops_the_empty_sets() {
 
     assert_eq!(
         finished.text("main p").as_deref(),
-        Some("Finished Mon 5 Jan · 22:00–22:00 · 1 sets")
+        Some("Finished Mon 5 Jan · 22:00–22:00 · 0:00 · 1 sets")
     );
     assert_eq!(box_labels(&finished), ["Set 1: 100 kg × 5 @8"]);
     assert!(!has(&finished, r#"form[action$="/finish"]"#));
@@ -451,7 +451,7 @@ async fn a_left_open_session_offers_to_finish_at_its_last_set() {
 
     assert_eq!(
         finished.text("main p").as_deref(),
-        Some("Finished Mon 5 Jan · 16:00–17:00 · 2 sets")
+        Some("Finished Mon 5 Jan · 16:00–17:00 · 1:00 · 2 sets")
     );
 }
 

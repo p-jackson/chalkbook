@@ -82,7 +82,7 @@ test("logging an ad hoc Session: the start prompt, a second set, and Finish drop
   await expectNoReload(page);
 
   await page.getByRole("button", { name: "Finish Session" }).click();
-  await expect(page.getByText("Finished Mon 5 Jan · 22:00–22:00 · 1 sets")).toBeVisible();
+  await expect(page.getByText("Finished Mon 5 Jan · 22:00–22:00 · 0:00 · 1 sets")).toBeVisible();
   await expect(page.getByRole("main").getByRole("button", { name: /^Set / })).toHaveCount(1);
   await expect(box(page, "Set 1: 100 kg × 5 @8")).toBeDisabled();
   await expect(page.getByRole("link", { name: "Back to Sessions" })).toBeVisible();
@@ -159,7 +159,7 @@ test("a left-open Session can be finished at its last set", async ({ page, fixtu
   await expect(page.getByRole("status")).toHaveText(/Its last set was at 17:00/);
   await page.getByRole("button", { name: "Finish at 17:00" }).click();
 
-  await expect(page.getByText("Finished Mon 5 Jan · 16:00–17:00 · 2 sets")).toBeVisible();
+  await expect(page.getByText("Finished Mon 5 Jan · 16:00–17:00 · 1:00 · 2 sets")).toBeVisible();
 });
 
 test("another user's Session URLs and save_set calls are refused", async ({
