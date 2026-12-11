@@ -1,16 +1,22 @@
-use std::time::Duration;
+use std::{num::NonZeroU8, time::Duration};
 
 use crate::{
-    clock,
-    model::{ExerciseId, Instant, Kg, LocalDateTime, Rpe, SessionExerciseId, SessionId, SetId},
-    planned_set::Targets,
+    clock, e1rm,
+    model::{
+        ExerciseId, Instant, Kg, LocalDateTime, Rpe, SessionExerciseId, SessionId, SetId, SetType,
+    },
+    planned_set::{self, Targets},
 };
 
 /// What a Session that follows no Workout is called.
 pub const AD_HOC_NAME: &str = "Ad hoc Session";
 
-/// The most reps a Set records.
+/// The most reps a Set records, and the most in one run of Partial Reps or
+/// one Mini-set.
 pub const MAX_REPS: u16 = 999;
+
+/// The most Mini-sets one Myo-rep Set records.
+pub const MAX_MINI_SETS: usize = 12;
 
 /// How long after its last Set an unfinished Session counts as
 /// [left open](left_open).
@@ -78,7 +84,7 @@ pub struct SessionExercise {
 
 /// One Set of a Session Exercise: what was done alongside the targets it was
 /// copied with.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Set {
     pub id: SetId,
     /// Its Set Type, and the targets copied when it was made. A Set of an ad
@@ -91,13 +97,19 @@ pub struct Set {
     pub logged: Option<LocalDateTime>,
 }
 
-/// What was done in a Straight Set. Empty until it has reps.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+/// What was done in a Set. Empty until it has reps.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Done {
     pub load: Option<Kg>,
-    /// Full reps. 0 is a missed attempt and still counts as filled in.
+    /// Full reps, or a Myo-rep Set's Activation. 0 is a missed attempt and
+    /// still counts as filled in.
     pub reps: Option<u16>,
+    /// A To Failure Set never has one: it's always at RPE 10.
     pub rpe: Option<Rpe>,
+    /// Only a To Failure Set has them.
+    pub partial_reps: Option<u16>,
+    /// Each Mini-set's reps, in order. Only a Myo-rep Set has them.
+    pub mini_sets: Vec<u16>,
 }
 
 impl Done {
@@ -106,6 +118,8 @@ impl Done {
         load: None,
         reps: None,
         rpe: None,
+        partial_reps: None,
+        mini_sets: Vec::new(),
     };
 }
 
@@ -118,27 +132,149 @@ pub enum DoneError {
     Reps,
     /// Not from 6 to 10 in half steps.
     Rpe,
+    /// More than [`MAX_REPS`].
+    PartialReps,
+    /// More than [`MAX_MINI_SETS`], or one has more than [`MAX_REPS`].
+    MiniSets,
 }
 
-/// Checks what a browser sent for a Set: a Load in grams, reps and an RPE in
-/// tenths, each of which may be missing.
-pub fn done(
-    load_grams: Option<i64>,
-    reps: Option<u16>,
-    rpe_tenths: Option<u8>,
-) -> Result<Done, DoneError> {
-    let load = match load_grams {
+/// What a browser sent for a Set: a Load in grams and an RPE in tenths, and
+/// counts of reps, each of which may be missing.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Sent {
+    pub load_grams: Option<i64>,
+    pub reps: Option<u16>,
+    pub rpe_tenths: Option<u8>,
+    pub partial_reps: Option<u16>,
+    pub mini_sets: Vec<u16>,
+}
+
+/// Checks what a browser sent for a Set.
+pub fn done(sent: Sent) -> Result<Done, DoneError> {
+    let too_many = |reps: Option<u16>| reps.is_some_and(|reps| reps > MAX_REPS);
+    let load = match sent.load_grams {
         None => None,
         Some(grams) => Some(Kg::from_grams(grams).ok_or(DoneError::Load)?),
     };
-    if reps.is_some_and(|reps| reps > MAX_REPS) {
+    if too_many(sent.reps) {
         return Err(DoneError::Reps);
     }
-    let rpe = match rpe_tenths {
+    let rpe = match sent.rpe_tenths {
         None => None,
         Some(tenths) => Some(Rpe::from_tenths(tenths).ok_or(DoneError::Rpe)?),
     };
-    Ok(Done { load, reps, rpe })
+    if too_many(sent.partial_reps) {
+        return Err(DoneError::PartialReps);
+    }
+    if sent.mini_sets.len() > MAX_MINI_SETS || sent.mini_sets.iter().any(|reps| *reps > MAX_REPS) {
+        return Err(DoneError::MiniSets);
+    }
+    Ok(Done {
+        load,
+        reps: sent.reps,
+        rpe,
+        partial_reps: sent.partial_reps,
+        mini_sets: sent.mini_sets,
+    })
+}
+
+/// What's kept of `done` in a Set of `set_type`: a To Failure Set drops its
+/// RPE and Mini-sets, a Myo-rep Set its Partial Reps, and the others both.
+pub fn done_as(done: Done, set_type: SetType) -> Done {
+    let Done {
+        load,
+        reps,
+        rpe,
+        partial_reps,
+        mini_sets,
+    } = done;
+    match set_type {
+        SetType::Straight | SetType::Backoff => Done {
+            load,
+            reps,
+            rpe,
+            ..Done::EMPTY
+        },
+        SetType::MyoRep => Done {
+            load,
+            reps,
+            rpe,
+            mini_sets,
+            ..Done::EMPTY
+        },
+        SetType::ToFailure => Done {
+            load,
+            reps,
+            partial_reps,
+            ..Done::EMPTY
+        },
+    }
+}
+
+/// `set` changed to `set_type`. It keeps its Load, reps, RPE and the targets
+/// both types have, and drops the rest.
+pub fn with_type(set: Set, set_type: SetType) -> Set {
+    Set {
+        targets: planned_set::with_type(set.targets, set_type),
+        done: done_as(set.done, set_type),
+        ..set
+    }
+}
+
+/// A Set's e1RM, from its full reps: a Myo-rep Set's Activation, and a To
+/// Failure Set at RPE 10 (ADR 0002).
+pub fn e1rm(set: &Set) -> Option<Kg> {
+    let rpe = match set.targets.set_type() {
+        SetType::ToFailure => Rpe::from_tenths(100),
+        SetType::Straight | SetType::Backoff | SetType::MyoRep => set.done.rpe,
+    };
+    e1rm::estimate(set.done.load, set.done.reps, rpe)
+}
+
+/// What a Backoff Set's Load is planned to be.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Suggestion {
+    pub load: Kg,
+    pub percent: NonZeroU8,
+    /// The reference Set's e1RM.
+    pub of: Kg,
+}
+
+/// The suggested Load for the Set at `index` of `exercise`: its planned
+/// percent of the e1RM of its reference, the nearest earlier Set that isn't a
+/// Backoff. `None` unless it's a Backoff with a percent and a reference that
+/// has an e1RM.
+pub fn backoff_suggestion(exercise: &SessionExercise, index: usize) -> Option<Suggestion> {
+    let Targets::Backoff {
+        percent: Some(percent),
+        ..
+    } = exercise.sets.get(index)?.targets
+    else {
+        return None;
+    };
+    let targets: Vec<Targets> = exercise.sets.iter().map(|set| set.targets).collect();
+    let reference = exercise
+        .sets
+        .get(planned_set::backoff_reference(&targets, index)?)?;
+    let of = e1rm(reference)?;
+    Some(Suggestion {
+        load: e1rm::backoff_load(of, percent, exercise.load_step),
+        percent,
+        of,
+    })
+}
+
+/// What a Set records beyond its full reps, as its box shows it: a Myo-rep
+/// Set's Mini-sets as `+4,4,3`, or a To Failure Set's Partial Reps as `+3p`.
+pub fn beyond_full_reps(done: &Done) -> Option<String> {
+    if let Some(partial_reps) = done.partial_reps {
+        return Some(format!("+{partial_reps}p"));
+    }
+    if done.mini_sets.is_empty() {
+        return None;
+    }
+    let listed: Vec<String> = done.mini_sets.iter().map(u16::to_string).collect();
+    Some(format!("+{}", listed.join(",")))
 }
 
 /// Whether a Set is filled in: it has reps, even 0. A Set with only a Load is
@@ -367,39 +503,226 @@ mod tests {
         }
     }
 
+    fn sent(load_grams: Option<i64>, reps: Option<u16>, rpe_tenths: Option<u8>) -> Sent {
+        Sent {
+            load_grams,
+            reps,
+            rpe_tenths,
+            ..Sent::default()
+        }
+    }
+
+    fn set_of(targets: Targets, done: Done) -> Set {
+        Set {
+            id: SetId::new(1),
+            targets,
+            is_extra: false,
+            done,
+            logged: None,
+        }
+    }
+
+    fn lifted(load_grams: i64, reps: u16, rpe_tenths: u8) -> Done {
+        Done {
+            load: Kg::from_grams(load_grams),
+            reps: Some(reps),
+            rpe: Rpe::from_tenths(rpe_tenths),
+            ..Done::EMPTY
+        }
+    }
+
+    fn backoff(percent: u8) -> Targets {
+        Targets::Backoff {
+            reps: planned_set::RepRange::ANY,
+            rpe: None,
+            percent: NonZeroU8::new(percent),
+        }
+    }
+
     #[test]
     fn what_was_done_is_checked() {
         let rpe = Rpe::from_tenths(85);
         assert_eq!(
-            done(Some(102_500), Some(5), Some(85)),
+            done(sent(Some(102_500), Some(5), Some(85))),
             Ok(Done {
                 load: Kg::from_grams(102_500),
                 reps: Some(5),
                 rpe,
+                ..Done::EMPTY
             })
         );
         assert_eq!(
-            done(None, Some(0), None),
+            done(sent(None, Some(0), None)),
             Ok(Done {
                 reps: Some(0),
                 ..Done::EMPTY
             })
         );
-        assert_eq!(done(None, None, None), Ok(Done::EMPTY));
-        for (load, reps, rpe, error) in [
-            (Some(0), None, None, DoneError::Load),
-            (Some(-2_500), None, None, DoneError::Load),
-            (None, Some(1_000), None, DoneError::Reps),
-            (None, None, Some(55), DoneError::Rpe),
-            (None, None, Some(87), DoneError::Rpe),
-            (None, None, Some(105), DoneError::Rpe),
+        assert_eq!(done(Sent::default()), Ok(Done::EMPTY));
+        let extras = Sent {
+            partial_reps: Some(3),
+            mini_sets: vec![4, 4, 3],
+            ..sent(None, Some(12), None)
+        };
+        assert_eq!(
+            done(extras),
+            Ok(Done {
+                reps: Some(12),
+                partial_reps: Some(3),
+                mini_sets: vec![4, 4, 3],
+                ..Done::EMPTY
+            })
+        );
+        for (sent, error) in [
+            (sent(Some(0), None, None), DoneError::Load),
+            (sent(Some(-2_500), None, None), DoneError::Load),
+            (sent(None, Some(1_000), None), DoneError::Reps),
+            (sent(None, None, Some(55)), DoneError::Rpe),
+            (sent(None, None, Some(87)), DoneError::Rpe),
+            (sent(None, None, Some(105)), DoneError::Rpe),
+            (
+                Sent {
+                    partial_reps: Some(1_000),
+                    ..Sent::default()
+                },
+                DoneError::PartialReps,
+            ),
+            (
+                Sent {
+                    mini_sets: vec![4, 1_000],
+                    ..Sent::default()
+                },
+                DoneError::MiniSets,
+            ),
+            (
+                Sent {
+                    mini_sets: vec![3; MAX_MINI_SETS + 1],
+                    ..Sent::default()
+                },
+                DoneError::MiniSets,
+            ),
         ] {
-            assert_eq!(
-                done(load, reps, rpe),
-                Err(error),
-                "{load:?} {reps:?} {rpe:?}"
-            );
+            assert_eq!(done(sent.clone()), Err(error), "{sent:?}");
         }
+    }
+
+    #[test]
+    fn changing_type_keeps_load_reps_rpe_and_drops_what_the_type_lacks() {
+        let myo_rep = Done {
+            mini_sets: vec![4, 4, 3],
+            ..lifted(60_000, 12, 90)
+        };
+        let to_failure = Done {
+            partial_reps: Some(3),
+            ..lifted(40_000, 12, 0)
+        };
+        for (before, from, set_type, after) in [
+            (
+                myo_rep.clone(),
+                SetType::MyoRep,
+                SetType::Straight,
+                lifted(60_000, 12, 90),
+            ),
+            (
+                myo_rep.clone(),
+                SetType::MyoRep,
+                SetType::ToFailure,
+                lifted(60_000, 12, 0),
+            ),
+            (
+                to_failure.clone(),
+                SetType::ToFailure,
+                SetType::MyoRep,
+                lifted(40_000, 12, 0),
+            ),
+            (
+                to_failure.clone(),
+                SetType::ToFailure,
+                SetType::ToFailure,
+                to_failure.clone(),
+            ),
+            (
+                lifted(100_000, 5, 80),
+                SetType::Straight,
+                SetType::Backoff,
+                lifted(100_000, 5, 80),
+            ),
+        ] {
+            let set = set_of(planned_set::with_type(Targets::EMPTY, from), before);
+            let changed = with_type(set.clone(), set_type);
+            assert_eq!(changed.done, after, "{from:?} to {set_type:?}");
+            assert_eq!(changed.targets.set_type(), set_type);
+            assert_eq!((changed.id, changed.logged), (set.id, set.logged));
+        }
+    }
+
+    #[test]
+    fn e1rm_comes_from_full_reps_and_to_failure_is_at_rpe_10() {
+        let kg = |grams| Kg::from_grams(grams);
+        let straight = set_of(Targets::EMPTY, lifted(100_000, 5, 80));
+        let myo_rep = set_of(
+            planned_set::with_type(Targets::EMPTY, SetType::MyoRep),
+            Done {
+                mini_sets: vec![4, 4],
+                ..lifted(100_000, 5, 80)
+            },
+        );
+        let to_failure = set_of(
+            planned_set::with_type(Targets::EMPTY, SetType::ToFailure),
+            Done {
+                partial_reps: Some(3),
+                ..lifted(85_000, 5, 0)
+            },
+        );
+        let no_rpe = set_of(Targets::EMPTY, lifted(100_000, 5, 0));
+        assert_eq!(e1rm(&straight), kg(123_457));
+        assert_eq!(e1rm(&myo_rep), kg(123_457));
+        assert_eq!(e1rm(&to_failure), kg(100_000));
+        assert_eq!(e1rm(&no_rpe), None);
+    }
+
+    #[test]
+    fn a_backoff_is_suggested_its_percent_of_its_references_e1rm() {
+        let mut squat = exercise(1, &[1, 2, 3, 4, 5]);
+        squat.load_step = Kg::from_grams(2_500);
+        squat.sets[0].targets = backoff(75);
+        squat.sets[1].done = lifted(150_000, 3, 90);
+        squat.sets[2].targets = backoff(75);
+        squat.sets[3].targets = backoff(0);
+        squat.sets[4].targets = backoff(80);
+        let suggestion = backoff_suggestion(&squat, 2).unwrap();
+        assert_eq!(suggestion.of, Kg::from_grams(172_414).unwrap());
+        assert_eq!(suggestion.load, Kg::from_grams(130_000).unwrap());
+        assert_eq!(suggestion.percent.get(), 75);
+        assert_eq!(
+            backoff_suggestion(&squat, 4).map(|found| found.load),
+            Kg::from_grams(137_500)
+        );
+        for (index, why) in [
+            (0, "no reference"),
+            (1, "not a Backoff"),
+            (3, "no percent"),
+            (5, "no such Set"),
+        ] {
+            assert_eq!(backoff_suggestion(&squat, index), None, "{why}");
+        }
+        squat.sets[1].done = lifted(150_000, 10, 90);
+        assert_eq!(backoff_suggestion(&squat, 2), None, "no reference e1RM");
+    }
+
+    #[test]
+    fn mini_sets_and_partial_reps_read_after_the_full_reps() {
+        let myo_rep = Done {
+            mini_sets: vec![4, 4, 3],
+            ..Done::EMPTY
+        };
+        let to_failure = Done {
+            partial_reps: Some(3),
+            ..Done::EMPTY
+        };
+        assert_eq!(beyond_full_reps(&myo_rep).as_deref(), Some("+4,4,3"));
+        assert_eq!(beyond_full_reps(&to_failure).as_deref(), Some("+3p"));
+        assert_eq!(beyond_full_reps(&Done::EMPTY), None);
     }
 
     #[test]

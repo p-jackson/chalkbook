@@ -34,6 +34,7 @@ pub fn router(pool: db::Pool, clock: Clock, assets: AssetBundle) -> Router {
         .font(ui::font::GEIST)
         .route(app::_logged_in::sessions::session_id::session_overview)
         .route(app::_logged_in::sessions::session_id::save_set)
+        .route(app::_logged_in::sessions::session_id::change_set_type)
         .route(app::_logged_in::sessions::session_id::add_session_set)
         .layer(CookieLayer::new())
         .layer(RuntimeLayer::new());

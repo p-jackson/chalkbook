@@ -1,9 +1,11 @@
+use domain::model::{Rpe, SetType};
 use topcoat::{
     Result,
     context::Cx,
     runtime::{Event, Expr, Signal, expr, record, signal},
     view::{
-        Attributes, Child, StaticClass, View, ViewExt as _, attributes, class, component, view,
+        Attributes, BoxView, Child, StaticClass, View, ViewExt as _, attributes, class, component,
+        view,
     },
 };
 
@@ -17,10 +19,30 @@ use crate::{
 pub mod field {
     /// The Load, in kg.
     pub const LOAD: i64 = 0;
+    /// Full reps, or a Myo-rep Set's Activation.
     pub const REPS: i64 = 1;
-    /// The RPE, picked from a grid instead of typed.
+    /// The RPE, picked from a grid instead of typed. A To Failure Set skips it.
     pub const RPE: i64 = 2;
+    /// A To Failure Set's Partial Reps, its last field.
+    pub const PARTIAL_REPS: i64 = 3;
+    /// The Mini-set being typed, after a Myo-rep Set's RPE.
+    pub const MINI_SET: i64 = 4;
 }
+
+/// A Set Type as a [`SetSheet`] holds it: its place in [`SetType::ALL`].
+pub fn set_type_code(set_type: SetType) -> i64 {
+    let place = SetType::ALL.iter().position(|found| *found == set_type);
+    place.map_or(0, |place| i64::try_from(place).unwrap_or(0))
+}
+
+/// The Set Type a [`set_type_code`] stands for, as the sheet's drop-down sends
+/// it.
+pub fn set_type_of_code(code: &str) -> Option<SetType> {
+    SetType::ALL.get(code.parse::<usize>().ok()?).copied()
+}
+
+const MYO_REP: i64 = 2;
+const TO_FAILURE: i64 = 3;
 
 /// A Set being entered in the [`set_sheet`]: which Set it is, and the draft of
 /// what was done, held in the browser until it's saved. `web` makes one per
@@ -38,6 +60,8 @@ pub struct SetSheet {
     /// Its place in the Session Exercise, from 1.
     pub number: Signal<i64>,
     pub extra: Signal<bool>,
+    /// Its Set Type, as a [`set_type_code`].
+    pub set_type: Signal<i64>,
     /// Its targets as text, or empty if it has none.
     pub target: Signal<String>,
     /// What ± changes the Load by, in grams: the Exercise's Load Step, or 500
@@ -52,6 +76,22 @@ pub struct SetSheet {
     pub reps: Signal<i64>,
     /// In tenths. 0 is none.
     pub rpe: Signal<i64>,
+    /// -1 is none.
+    pub partial_reps: Signal<i64>,
+    /// The Mini-sets added so far.
+    pub mini_sets: Signal<Vec<i64>>,
+    /// The Mini-set being typed, not yet added. -1 is none.
+    pub mini_set: Signal<i64>,
+    /// The saved Set's e1RM as shown, such as `≈185`, or empty if it has none.
+    pub estimate: Signal<String>,
+    /// Whether the Load, reps or RPE changed since the sheet opened, so the
+    /// saved [`estimate`](Self::estimate) no longer applies.
+    pub edited: Signal<bool>,
+    /// A Backoff Set's suggested Load as text, such as `Suggested 137.5 kg
+    /// (75% of ≈185)`, or empty if there's none.
+    pub suggestion: Signal<String>,
+    /// The suggested Load in grams. 0 is none.
+    pub suggested_load: Signal<i64>,
     /// The [`field`] being entered.
     pub field: Signal<i64>,
     /// Whether the next digit replaces the field's value instead of adding to
@@ -68,12 +108,18 @@ pub struct SetDraft {
     pub exercise: String,
     pub number: i64,
     pub extra: bool,
+    pub set_type: i64,
     pub target: String,
     pub load_step: i64,
     pub load: i64,
     pub load_decimals: i64,
     pub reps: i64,
     pub rpe: i64,
+    pub partial_reps: i64,
+    pub mini_sets: Vec<i64>,
+    pub estimate: String,
+    pub suggestion: String,
+    pub suggested_load: i64,
 }
 
 /// What saving a [`SetSheet`] tells the page.
@@ -96,12 +142,20 @@ impl SetSheet {
             exercise: signal(cx, String::new),
             number: signal(cx, || 0i64),
             extra: signal(cx, || false),
+            set_type: signal(cx, || 0i64),
             target: signal(cx, String::new),
             load_step: signal(cx, || 500i64),
             load: signal(cx, || 0i64),
             load_decimals: signal(cx, || -1i64),
             reps: signal(cx, || -1i64),
             rpe: signal(cx, || 0i64),
+            partial_reps: signal(cx, || -1i64),
+            mini_sets: signal(cx, Vec::<i64>::new),
+            mini_set: signal(cx, || -1i64),
+            estimate: signal(cx, String::new),
+            edited: signal(cx, || false),
+            suggestion: signal(cx, String::new),
+            suggested_load: signal(cx, || 0i64),
             field: signal(cx, || field::LOAD),
             fresh: signal(cx, || true),
         }
@@ -130,15 +184,22 @@ const PLAIN_KEY: StaticClass = class!("bg-foreground/5 active:bg-foreground/15")
 const FUNCTION_KEY: StaticClass = class!("bg-foreground/10 text-base active:bg-foreground/20");
 
 /// The bottom sheet for entering one Set, from Prototype: logging a Session on
-/// iPhone (#11), variant C. It shows the exercise and set number, the target,
-/// and the Load, reps and RPE. Below them is a keypad (digits, ⌫, ± one Load
-/// Step or one rep, Next) or, for RPE, a grid from 6 to 10 in half steps.
-/// Typing changes only `sheet`'s signals. `save` and `save_next` go on the two
-/// Save buttons and carry `web`'s handlers. It doesn't cover the page above it.
+/// iPhone (#11), variant C. Its header has the exercise and set number and a
+/// drop-down of Set Types. Below are the target, the saved Set's e1RM, a
+/// Backoff Set's suggested Load as a chip that fills the Load, and the fields
+/// its Set Type has: Load, reps and RPE; a Myo-rep Set's Mini-sets; or a To
+/// Failure Set's Partial Reps in place of an RPE. Below them is a keypad
+/// (digits, ⌫, ± one Load Step or one rep, Next, or Add mini-set) or, for
+/// RPE, a grid from 6 to 10 in half steps. Typing changes only `sheet`'s
+/// signals. `change_type` goes on the drop-down, and `save` and `save_next` on
+/// the two Save buttons, carrying `web`'s handlers. At most `max_mini_sets`
+/// Mini-sets can be added. It doesn't cover the page above it.
 #[component]
 pub async fn set_sheet(
     cx: &Cx,
     sheet: SetSheet,
+    max_mini_sets: usize,
+    #[default] change_type: Attributes,
     #[default] save: Attributes,
     #[default] save_next: Attributes,
 ) -> Result<impl View> {
@@ -147,8 +208,10 @@ pub async fn set_sheet(
         exercise,
         number,
         extra,
+        set_type,
         target,
-        rpe,
+        estimate,
+        edited,
         field,
         ..
     } = sheet.clone();
@@ -172,6 +235,19 @@ pub async fn set_sheet(
                 >
                     "Extra Set"
                 </span>
+                <select
+                    aria-label="Set type"
+                    :value=$(set_type.get())
+                    class=(class!(
+                        "h-8 rounded-lg border border-border bg-background px-2 text-sm font-medium",
+                        "outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                    ))
+                    (change_type)
+                >
+                    for set_type in SetType::ALL {
+                        <option value=(set_type_code(set_type))>(set_type.label())</option>
+                    }
+                </select>
                 button(
                     variant: ButtonVariant::Ghost,
                     size: ButtonSize::Sm,
@@ -182,24 +258,24 @@ pub async fn set_sheet(
                     "Close"
                 )
             </div>
-            <p class="text-sm text-muted-foreground">
-                "Target "
-                <span class="font-medium text-foreground">
-                    $(if target.get().is_empty() { "none".to_owned() } else { target.get() })
-                </span>
-            </p>
+            <div class="flex items-baseline justify-between gap-2 text-sm text-muted-foreground">
+                <p>
+                    "Target "
+                    <span class="font-medium text-foreground">
+                        $(if target.get().is_empty() { "none".to_owned() } else { target.get() })
+                    </span>
+                </p>
+                <p :hidden=$(if edited.get() { true } else { estimate.get().is_empty() })>
+                    "e1RM " <span class="font-medium text-foreground tabular-nums">$(estimate.get())</span>
+                </p>
+            </div>
+            suggestion_chip(sheet: sheet.clone())
             draft_fields(sheet: sheet.clone())
-            keypad(sheet: sheet.clone())
+            keypad(sheet: sheet.clone(), max_mini_sets: max_mini_sets)
             <div role="group" aria-label="RPE" :hidden=$(field.get() != 2i64) class="grid grid-cols-3 gap-1.5">
-                rpe_key(tenths: 60, rpe: rpe.clone(), "6")
-                rpe_key(tenths: 65, rpe: rpe.clone(), "6.5")
-                rpe_key(tenths: 70, rpe: rpe.clone(), "7")
-                rpe_key(tenths: 75, rpe: rpe.clone(), "7.5")
-                rpe_key(tenths: 80, rpe: rpe.clone(), "8")
-                rpe_key(tenths: 85, rpe: rpe.clone(), "8.5")
-                rpe_key(tenths: 90, rpe: rpe.clone(), "9")
-                rpe_key(tenths: 95, rpe: rpe.clone(), "9.5")
-                rpe_key(tenths: 100, rpe: rpe.clone(), "10")
+                for each in Rpe::all() {
+                    rpe_key(tenths: i64::from(each.tenths()), sheet: sheet.clone(), (each.to_string()))
+                }
             </div>
             <div class="grid grid-cols-2 gap-2">
                 button(
@@ -215,24 +291,71 @@ pub async fn set_sheet(
                 )
             </div>
         </div>
-    })
+    }
+    .boxed())
 }
 
 #[component]
-async fn draft_fields(cx: &Cx, sheet: SetSheet) -> Result<impl View> {
+async fn suggestion_chip(cx: &Cx, sheet: SetSheet) -> Result<impl View> {
     let SetSheet {
         load,
         load_decimals,
-        reps,
-        rpe,
+        edited,
+        suggestion,
+        suggested_load,
         field,
         fresh,
         ..
     } = sheet;
     Ok(view! {
+        <button
+            type="button"
+            :hidden=$(suggested_load.get() == 0i64)
+            class=(class!(
+                "self-start rounded-full border border-primary/40 bg-primary/8 px-3 py-1.5",
+                "text-sm font-medium text-foreground outline-none active:bg-primary/15",
+                "focus-visible:ring-2 focus-visible:ring-ring",
+            ))
+            @click=$(|_e: Event| {
+                let suggested = suggested_load.get();
+                load.set(suggested);
+                load_decimals.set(if suggested % 1000i64 == 0i64 { -1i64 } else if suggested % 100i64 == 0i64 { 1i64 } else { 2i64 });
+                edited.set(true);
+                field.set(0i64);
+                fresh.set(true);
+            })
+        >
+            $(suggestion.get()) " · Use"
+        </button>
+    }
+    .boxed())
+}
+
+#[component]
+async fn draft_fields(cx: &Cx, sheet: SetSheet) -> Result<impl View> {
+    let fields = sheet.clone();
+    let SetSheet {
+        set_type,
+        load,
+        load_decimals,
+        reps,
+        rpe,
+        partial_reps,
+        field,
+        fresh,
+        ..
+    } = sheet;
+    let reps_label = expr!(if set_type.get() == MYO_REP {
+        "Activation".to_owned()
+    } else if set_type.get() == TO_FAILURE {
+        "Full reps".to_owned()
+    } else {
+        "Reps".to_owned()
+    });
+    Ok(view! {
         <div role="group" aria-label="What was done" class="grid grid-cols-3 gap-2">
             field_button(
-                label: "kg",
+                label: "kg".to_owned(),
                 attrs: attributes! {
                     :aria-pressed=$(if field.get() == 0i64 { "true" } else { "false" })
                     @click=$(|_e: Event| {
@@ -246,7 +369,7 @@ async fn draft_fields(cx: &Cx, sheet: SetSheet) -> Result<impl View> {
                 </span>
             )
             field_button(
-                label: "Reps",
+                label: reps_label,
                 attrs: attributes! {
                     :aria-pressed=$(if field.get() == 1i64 { "true" } else { "false" })
                     @click=$(|_e: Event| {
@@ -258,8 +381,9 @@ async fn draft_fields(cx: &Cx, sheet: SetSheet) -> Result<impl View> {
                 <span :hidden=$(reps.get() < 0i64)>$(reps.get())</span>
             )
             field_button(
-                label: "RPE",
+                label: "RPE".to_owned(),
                 attrs: attributes! {
+                    :hidden=$(set_type.get() == TO_FAILURE)
                     :aria-pressed=$(if field.get() == 2i64 { "true" } else { "false" })
                     @click=$(|_e: Event| field.set(2i64))
                 },
@@ -269,13 +393,76 @@ async fn draft_fields(cx: &Cx, sheet: SetSheet) -> Result<impl View> {
                     <span :hidden=$(rpe.get() % 10i64 == 0i64)>".5"</span>
                 </span>
             )
+            field_button(
+                label: "Partials".to_owned(),
+                attrs: attributes! {
+                    :hidden=$(set_type.get() != TO_FAILURE)
+                    :aria-pressed=$(if field.get() == 3i64 { "true" } else { "false" })
+                    @click=$(|_e: Event| {
+                        field.set(3i64);
+                        fresh.set(true);
+                    })
+                },
+                <span :hidden=$(partial_reps.get() >= 0i64)>"–"</span>
+                <span :hidden=$(partial_reps.get() < 0i64)>$(partial_reps.get())</span>
+            )
+            mini_sets_field(sheet: fields)
         </div>
-    })
+    }
+    .boxed())
 }
 
 #[component]
-async fn keypad(cx: &Cx, sheet: SetSheet) -> Result<impl View> {
-    let SetSheet { field, fresh, .. } = sheet.clone();
+async fn mini_sets_field(cx: &Cx, sheet: SetSheet) -> Result<impl View> {
+    let SetSheet {
+        set_type,
+        mini_sets,
+        mini_set,
+        field,
+        fresh,
+        ..
+    } = sheet;
+    Ok(view! {
+    field_button(
+        label: "Mini-sets".to_owned(),
+        wide: true,
+        attrs: attributes! {
+            :hidden=$(set_type.get() != MYO_REP)
+            :aria-pressed=$(if field.get() == 4i64 { "true" } else { "false" })
+            @click=$(|_e: Event| {
+                field.set(4i64);
+                fresh.set(true);
+            })
+        },
+        <span :hidden=$(if mini_sets.get().is_empty() { mini_set.get() >= 0i64 } else { true })>"–"</span>
+        <span :hidden=$(mini_sets.get().is_empty())>
+            "+" $({
+                let added = mini_sets.get();
+                raw!(
+                    "${added}.items.slice(${added}.start, ${added}.end).map((reps) => reps.v).join(',')",
+                    added.iter().map(ToString::to_string).collect::<Vec<_>>().join(",")
+                )
+            })
+        </span>
+        <span :hidden=$(mini_set.get() < 0i64)>
+            $(if mini_sets.get().is_empty() { "+".to_owned() } else { ",".to_owned() })
+            <span class="underline decoration-2 underline-offset-4">$(mini_set.get())</span>
+        </span>
+    )
+    }
+    .boxed())
+}
+
+#[component]
+async fn keypad(cx: &Cx, sheet: SetSheet, max_mini_sets: usize) -> Result<impl View> {
+    let SetSheet {
+        set_type,
+        mini_sets,
+        mini_set,
+        field,
+        fresh,
+        ..
+    } = sheet.clone();
     Ok(view! {
         <div role="group" aria-label="Keypad" :hidden=$(field.get() == 2i64) class="grid grid-cols-4 gap-1.5">
             for digit in [1, 2, 3] {
@@ -295,15 +482,43 @@ async fn keypad(cx: &Cx, sheet: SetSheet) -> Result<impl View> {
             <button
                 type="button"
                 class=(class!(KEY, "col-span-2 bg-primary text-base text-primary-foreground active:bg-primary/80"))
+                :disabled=$(if field.get() == 3i64 {
+                    true
+                } else if field.get() != 4i64 {
+                    false
+                } else if mini_set.get() < 0i64 {
+                    true
+                } else {
+                    mini_sets.get().len() >= max_mini_sets
+                })
                 @click=$(|_e: Event| {
-                    field.set(field.get() + 1i64);
+                    let at = field.get();
+                    if at == 4i64 {
+                        let added = mini_sets.get();
+                        let typed = mini_set.get();
+                        mini_sets.set(raw!(
+                            "new ${added}.constructor(${added}.items.slice(${added}.start, ${added}.end).concat(${typed}), ${added}.usizeType)",
+                            {
+                                let mut added = added;
+                                added.push(typed);
+                                added
+                            }
+                        ));
+                        mini_set.set(-1i64);
+                    } else if at == 1i64 {
+                        field.set(if set_type.get() == TO_FAILURE { 3i64 } else { 2i64 });
+                    } else {
+                        field.set(at + 1i64);
+                    }
                     fresh.set(true);
                 })
             >
-                "Next"
+                <span :hidden=$(field.get() == 4i64)>"Next"</span>
+                <span :hidden=$(field.get() != 4i64)>"Add mini-set"</span>
             </button>
         </div>
-    })
+    }
+    .boxed())
 }
 
 #[component]
@@ -312,6 +527,10 @@ async fn delete_key(cx: &Cx, sheet: SetSheet) -> Result<impl View> {
         load,
         load_decimals,
         reps,
+        partial_reps,
+        mini_sets,
+        mini_set,
+        edited,
         field,
         fresh,
         ..
@@ -322,7 +541,8 @@ async fn delete_key(cx: &Cx, sheet: SetSheet) -> Result<impl View> {
             aria-label="Delete"
             class=(class!(KEY, FUNCTION_KEY))
             @click=$(|_e: Event| {
-                if field.get() == 0i64 {
+                let at = field.get();
+                if at == 0i64 {
                     let decimals = load_decimals.get();
                     if decimals == 2i64 {
                         load.set(load.get() - load.get() % 100i64);
@@ -335,17 +555,38 @@ async fn delete_key(cx: &Cx, sheet: SetSheet) -> Result<impl View> {
                     } else {
                         load.set(load.get() / 10000i64 * 1000i64);
                     }
-                } else if reps.get() < 10i64 {
-                    reps.set(-1i64);
+                    edited.set(true);
+                } else if if at == 4i64 { mini_set.get() < 0i64 } else { false } {
+                    let added = mini_sets.get();
+                    if !added.is_empty() {
+                        mini_sets.set(raw!(
+                            "new ${added}.constructor(${added}.items.slice(${added}.start, ${added}.end - 1), ${added}.usizeType)",
+                            {
+                                let mut added = added;
+                                added.pop();
+                                added
+                            }
+                        ));
+                    }
                 } else {
-                    reps.set(reps.get() / 10i64);
+                    let current = if at == 1i64 { reps.get() } else if at == 3i64 { partial_reps.get() } else { mini_set.get() };
+                    let next = if current < 10i64 { -1i64 } else { current / 10i64 };
+                    if at == 1i64 {
+                        reps.set(next);
+                        edited.set(true);
+                    } else if at == 3i64 {
+                        partial_reps.set(next);
+                    } else {
+                        mini_set.set(next);
+                    }
                 }
                 fresh.set(false);
             })
         >
             "⌫"
         </button>
-    })
+    }
+    .boxed())
 }
 
 #[component]
@@ -355,6 +596,9 @@ async fn step_key(cx: &Cx, sheet: SetSheet, direction: i64) -> Result<impl View>
         load,
         load_decimals,
         reps,
+        partial_reps,
+        mini_set,
+        edited,
         field,
         fresh,
         ..
@@ -380,15 +624,25 @@ async fn step_key(cx: &Cx, sheet: SetSheet, direction: i64) -> Result<impl View>
             aria-label=(label)
             class=(class!(KEY, FUNCTION_KEY))
             @click=$(|_e: Event| {
-                if field.get() == 0i64 {
+                let at = field.get();
+                if at == 0i64 {
                     let stepped = load.get() + load_step.get() * direction;
                     let next = if stepped < 0i64 { 0i64 } else if stepped < 10_000_000i64 { stepped } else { load.get() };
                     load.set(next);
                     load_decimals.set(if next % 1000i64 == 0i64 { -1i64 } else if next % 100i64 == 0i64 { 1i64 } else { 2i64 });
+                    edited.set(true);
                 } else {
-                    let stepped = if reps.get() < 0i64 { 0i64 } else { reps.get() + direction };
+                    let current = if at == 1i64 { reps.get() } else if at == 3i64 { partial_reps.get() } else { mini_set.get() };
+                    let stepped = if current < 0i64 { 0i64 } else { current + direction };
                     let next = if stepped < 0i64 { 0i64 } else if stepped > 999i64 { 999i64 } else { stepped };
-                    reps.set(next);
+                    if at == 1i64 {
+                        reps.set(next);
+                        edited.set(true);
+                    } else if at == 3i64 {
+                        partial_reps.set(next);
+                    } else {
+                        mini_set.set(next);
+                    }
                 }
                 fresh.set(true);
             })
@@ -396,7 +650,8 @@ async fn step_key(cx: &Cx, sheet: SetSheet, direction: i64) -> Result<impl View>
             <span :hidden=$(field.get() != 0i64)>(sign) kg_text(grams: $(load_step.get()), decimals: step_decimals)</span>
             <span :hidden=$(field.get() == 0i64)>(sign) "1"</span>
         </button>
-    })
+    }
+    .boxed())
 }
 
 #[component]
@@ -404,6 +659,7 @@ async fn point_key(cx: &Cx, sheet: SetSheet) -> Result<impl View> {
     let SetSheet {
         load,
         load_decimals,
+        edited,
         field,
         fresh,
         ..
@@ -421,12 +677,14 @@ async fn point_key(cx: &Cx, sheet: SetSheet) -> Result<impl View> {
                 } else if load_decimals.get() < 0i64 {
                     load_decimals.set(0i64);
                 }
+                edited.set(true);
                 fresh.set(false);
             })
         >
             "."
         </button>
-    })
+    }
+    .boxed())
 }
 
 #[component]
@@ -446,7 +704,8 @@ async fn kg_text(
 #[component]
 async fn field_button(
     cx: &Cx,
-    label: &'static str,
+    #[into] label: Expr<String>,
+    #[default] wide: bool,
     #[default] attrs: Attributes,
     #[default] child: Child<'_>,
 ) -> Result<impl View> {
@@ -457,11 +716,12 @@ async fn field_button(
                 "flex min-w-0 flex-col items-start rounded-xl border px-3 py-1.5 text-left outline-none",
                 "border-border bg-background aria-pressed:border-foreground aria-pressed:bg-card",
                 "focus-visible:ring-2 focus-visible:ring-ring",
+                "col-span-3" if wide,
             ))
             (attrs)
         >
-            <span class="text-xs text-muted-foreground">(label)</span>
-            <span class="text-2xl font-semibold tabular-nums">(child)</span>
+            <span class="text-xs text-muted-foreground">$(label)</span>
+            <span class="max-w-full truncate text-2xl font-semibold tabular-nums">(child)</span>
         </button>
     })
 }
@@ -472,6 +732,9 @@ async fn digit_key(cx: &Cx, sheet: SetSheet, digit: i64) -> Result<impl View> {
         load,
         load_decimals,
         reps,
+        partial_reps,
+        mini_set,
+        edited,
         field,
         fresh,
         ..
@@ -481,7 +744,8 @@ async fn digit_key(cx: &Cx, sheet: SetSheet, digit: i64) -> Result<impl View> {
             type="button"
             class=(class!(KEY, PLAIN_KEY))
             @click=$(|_e: Event| {
-                if field.get() == 0i64 {
+                let at = field.get();
+                if at == 0i64 {
                     let typed = if fresh.get() { 0i64 } else { load.get() };
                     let decimals = if fresh.get() { -1i64 } else { load_decimals.get() };
                     if decimals < 0i64 {
@@ -496,10 +760,20 @@ async fn digit_key(cx: &Cx, sheet: SetSheet, digit: i64) -> Result<impl View> {
                         load.set(typed + digit * 10i64);
                         load_decimals.set(2i64);
                     }
+                    edited.set(true);
                 } else {
-                    let typed = if fresh.get() { 0i64 } else if reps.get() < 0i64 { 0i64 } else { reps.get() };
+                    let current = if at == 1i64 { reps.get() } else if at == 3i64 { partial_reps.get() } else { mini_set.get() };
+                    let typed = if fresh.get() { 0i64 } else if current < 0i64 { 0i64 } else { current };
                     if typed < 100i64 {
-                        reps.set(typed * 10i64 + digit);
+                        let next = typed * 10i64 + digit;
+                        if at == 1i64 {
+                            reps.set(next);
+                            edited.set(true);
+                        } else if at == 3i64 {
+                            partial_reps.set(next);
+                        } else {
+                            mini_set.set(next);
+                        }
                     }
                 }
                 fresh.set(false);
@@ -507,16 +781,25 @@ async fn digit_key(cx: &Cx, sheet: SetSheet, digit: i64) -> Result<impl View> {
         >
             (digit)
         </button>
-    })
+    }
+    .boxed())
 }
 
 #[component]
 async fn rpe_key(
     cx: &Cx,
     tenths: i64,
-    rpe: Signal<i64>,
+    sheet: SetSheet,
     #[default] child: Child<'_>,
 ) -> Result<impl View> {
+    let SetSheet {
+        set_type,
+        rpe,
+        edited,
+        field,
+        fresh,
+        ..
+    } = sheet;
     Ok(view! {
         <button
             type="button"
@@ -527,51 +810,176 @@ async fn rpe_key(
             ))
             :aria-pressed=$(if rpe.get() == tenths { "true" } else { "false" })
             @click=$(|_e: Event| {
+                edited.set(true);
                 if rpe.get() == tenths {
                     rpe.set(0i64);
                 } else {
                     rpe.set(tenths);
+                    if set_type.get() == MYO_REP {
+                        field.set(4i64);
+                        fresh.set(true);
+                    }
                 }
             })
         >
             (child)
         </button>
-    })
+    }
+    .boxed())
 }
 
-fn example_sheet(cx: &Cx, load: i64, reps: i64, rpe: i64, field: i64) -> SetSheet {
+#[derive(Clone)]
+struct ExampleDraft {
+    set_type: SetType,
+    target: &'static str,
+    load: i64,
+    reps: i64,
+    rpe: i64,
+    partial_reps: i64,
+    mini_sets: Vec<i64>,
+    mini_set: i64,
+    estimate: &'static str,
+    suggestion: &'static str,
+    suggested_load: i64,
+    field: i64,
+}
+
+fn example_sheet(cx: &Cx, draft: ExampleDraft) -> SetSheet {
+    let ExampleDraft {
+        set_type,
+        target,
+        load,
+        reps,
+        rpe,
+        partial_reps,
+        mini_sets,
+        mini_set,
+        estimate,
+        suggestion,
+        suggested_load,
+        field,
+    } = draft;
     SetSheet {
         open: signal(cx, || true),
         set: signal(cx, || 1i64),
         exercise: signal(cx, || "Squat".to_owned()),
         number: signal(cx, || 2i64),
         extra: signal(cx, || false),
-        target: signal(cx, String::new),
+        set_type: signal(cx, move || set_type_code(set_type)),
+        target: signal(cx, move || target.to_owned()),
         load_step: signal(cx, || 1250i64),
         load: signal(cx, move || load),
         load_decimals: signal(cx, move || load_decimals(load)),
         reps: signal(cx, move || reps),
         rpe: signal(cx, move || rpe),
+        partial_reps: signal(cx, move || partial_reps),
+        mini_sets: signal(cx, move || mini_sets),
+        mini_set: signal(cx, move || mini_set),
+        estimate: signal(cx, move || estimate.to_owned()),
+        edited: signal(cx, || false),
+        suggestion: signal(cx, move || suggestion.to_owned()),
+        suggested_load: signal(cx, move || suggested_load),
         field: signal(cx, move || field),
         fresh: signal(cx, || true),
     }
+}
+
+const EMPTY: ExampleDraft = ExampleDraft {
+    set_type: SetType::Straight,
+    target: "",
+    load: 0,
+    reps: -1,
+    rpe: 0,
+    partial_reps: -1,
+    mini_sets: Vec::new(),
+    mini_set: -1,
+    estimate: "",
+    suggestion: "",
+    suggested_load: 0,
+    field: field::LOAD,
+};
+
+fn example(cx: &Cx, draft: ExampleDraft) -> BoxView<'_> {
+    let sheet = example_sheet(cx, draft);
+    view! { screen_frame(set_sheet(sheet: sheet, max_mini_sets: 12)) }.boxed()
 }
 
 pub(crate) const EXAMPLES: &[Example] = &[
     Example {
         component: "set-sheet",
         name: "empty",
-        render: |cx| {
-            view! { screen_frame(set_sheet(sheet: example_sheet(cx, 0, -1, 0, field::LOAD))) }
-                .boxed()
-        },
+        render: |cx| example(cx, EMPTY),
     },
     Example {
         component: "set-sheet",
         name: "rpe",
         render: |cx| {
-            view! { screen_frame(set_sheet(sheet: example_sheet(cx, 102_500, 5, 85, field::RPE))) }
-                .boxed()
+            example(
+                cx,
+                ExampleDraft {
+                    target: "1–3 @8",
+                    load: 102_500,
+                    reps: 5,
+                    rpe: 85,
+                    estimate: "≈124",
+                    field: field::RPE,
+                    ..EMPTY
+                },
+            )
+        },
+    },
+    Example {
+        component: "set-sheet",
+        name: "backoff",
+        render: |cx| {
+            example(
+                cx,
+                ExampleDraft {
+                    set_type: SetType::Backoff,
+                    target: "4–6 @8 · 85%",
+                    suggestion: "Suggested 146.25 kg (85% of ≈172)",
+                    suggested_load: 146_250,
+                    ..EMPTY
+                },
+            )
+        },
+    },
+    Example {
+        component: "set-sheet",
+        name: "myo-rep",
+        render: |cx| {
+            example(
+                cx,
+                ExampleDraft {
+                    set_type: SetType::MyoRep,
+                    target: "12–15 @9 + 4 × 5",
+                    load: 60_000,
+                    reps: 14,
+                    rpe: 90,
+                    mini_sets: vec![5, 4],
+                    mini_set: 4,
+                    field: field::MINI_SET,
+                    ..EMPTY
+                },
+            )
+        },
+    },
+    Example {
+        component: "set-sheet",
+        name: "to-failure",
+        render: |cx| {
+            example(
+                cx,
+                ExampleDraft {
+                    set_type: SetType::ToFailure,
+                    target: "10–15",
+                    load: 40_000,
+                    reps: 12,
+                    partial_reps: 3,
+                    field: field::PARTIAL_REPS,
+                    ..EMPTY
+                },
+            )
         },
     },
 ];

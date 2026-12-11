@@ -5,7 +5,10 @@ use domain::{
     clock,
     exercise::ExerciseName,
     invite::{INVITE_LIFETIME, InviteCode},
-    model::{ExerciseId, Instant, Kg, LocalDateTime, Rpe, SessionId, UserId, WorkoutId},
+    model::{
+        ExerciseId, Instant, Kg, LocalDateTime, PlannedExerciseId, Rpe, SessionId, UserId,
+        WorkoutId,
+    },
     planned_set::{RepRange, Targets},
     session::{self, Done},
     workout::WorkoutName,
@@ -73,11 +76,15 @@ pub type LoggedSet = Option<(Done, i64)>;
 /// The Sets done of one Exercise in a fixture's Session, by its name.
 pub type DoneFor = (&'static str, Vec<LoggedSet>);
 
+/// The Sets done of one Planned Exercise in a fixture's Session, by the name
+/// of its Workout and then of its Exercise.
+pub type PlannedDoneFor = (&'static str, &'static str, Vec<LoggedSet>);
+
 #[derive(Clone, Debug)]
 struct SessionPlan {
     label: String,
     state: SessionState,
-    exercises: Vec<DoneFor>,
+    exercises: Vec<(Option<&'static str>, &'static str, Vec<LoggedSet>)>,
 }
 
 #[derive(Clone, Debug)]
@@ -161,7 +168,32 @@ impl Fixture {
         self.sessions.push(SessionPlan {
             label: label.to_owned(),
             state,
-            exercises,
+            exercises: exercises
+                .into_iter()
+                .map(|(exercise, sets)| (None, exercise, sets))
+                .collect(),
+        });
+        self
+    }
+
+    /// Like [`session`](Self::session), but each exercise is copied from the
+    /// first Planned Exercise of that Exercise in a Workout the fixture has,
+    /// with a Set per Planned Set carrying its targets. The Session itself is
+    /// still ad hoc. Sets done beyond the plan are added after it.
+    #[must_use]
+    pub fn planned_session(
+        mut self,
+        label: &str,
+        state: SessionState,
+        exercises: Vec<PlannedDoneFor>,
+    ) -> Self {
+        self.sessions.push(SessionPlan {
+            label: label.to_owned(),
+            state,
+            exercises: exercises
+                .into_iter()
+                .map(|(workout, exercise, sets)| (Some(workout), exercise, sets))
+                .collect(),
         });
         self
     }
@@ -199,10 +231,15 @@ impl Fixture {
             }
             exercises.insert(name, id.get());
         }
-        let workouts = create_workouts(&mut tx, user, &self.workouts, &exercises).await?;
+        let (workouts, planned) =
+            create_workouts(&mut tx, user, &self.workouts, &exercises).await?;
         let mut sessions = BTreeMap::new();
         for plan in &self.sessions {
-            let id = create_session(&mut tx, user, self.now, plan, &exercises).await?;
+            let found = Found {
+                exercises: &exercises,
+                planned: &planned,
+            };
+            let id = create_session(&mut tx, user, self.now, plan, found).await?;
             sessions.insert(plan.label.clone(), id.get());
         }
         tx.commit().await?;
@@ -331,6 +368,11 @@ pub const ALL: &[Named] = &[
         description: "a user with the Exercises of finished-session and the ad hoc Session `today`, started 6 hours ago: Squat with two Sets filled in, the last 5 hours ago, and one empty",
         build: left_open,
     },
+    Named {
+        name: "set-types-session",
+        description: "workouts plus the ad hoc Session `today`, started 30 minutes ago, copied from Planned Exercises: Squat from Powerlifting Day 1 with its top set filled in (150 × 3 @9) and three empty 85% Backoffs, Lat Pulldown's empty Myo-rep Set, and Leg Curl's two empty To Failure Sets from Day 2",
+        build: set_types_session,
+    },
 ];
 
 fn workouts(now: Instant, user: &str) -> Fixture {
@@ -396,6 +438,7 @@ fn done(load_grams: i64, reps: u16, rpe_tenths: u8) -> Done {
         load: Kg::from_grams(load_grams),
         reps: Some(reps),
         rpe: Rpe::from_tenths(rpe_tenths),
+        ..Done::EMPTY
     }
 }
 
@@ -474,6 +517,22 @@ fn left_open(now: Instant, user: &str) -> Fixture {
                 None,
             ],
         )],
+    )
+}
+
+fn set_types_session(now: Instant, user: &str) -> Fixture {
+    workouts(now, user).planned_session(
+        "today",
+        SessionState::InProgress { started: 30 },
+        vec![
+            (
+                "Powerlifting Day 1",
+                "Squat",
+                vec![Some((done(150_000, 3, 90), 20))],
+            ),
+            ("Powerlifting Day 1", "Lat Pulldown", vec![]),
+            ("Powerlifting Day 2", "Leg Curl", vec![]),
+        ],
     )
 }
 
@@ -592,13 +651,16 @@ async fn create_exercise(
     }
 }
 
+type PlannedExercises = BTreeMap<(String, String), PlannedExerciseId>;
+
 async fn create_workouts(
     tx: &mut db::WriteTx,
     user: UserId,
     states: &[WorkoutState],
     exercises: &BTreeMap<String, i64>,
-) -> Result<BTreeMap<String, i64>, Error> {
+) -> Result<(BTreeMap<String, i64>, PlannedExercises), Error> {
     let mut workouts = BTreeMap::new();
+    let mut planned = PlannedExercises::new();
     for state in states {
         let invalid = || Error::InvalidWorkoutName(state.name.clone());
         let name = WorkoutName::parse(&state.name).map_err(|_| invalid())?;
@@ -606,12 +668,15 @@ async fn create_workouts(
             db::workouts::NewWorkout::Created(id) => id,
             db::workouts::NewWorkout::NameTaken(_) => return Err(invalid()),
         };
-        for (exercise, sets) in &state.planned {
-            let missing = || Error::Missing((*exercise).to_owned());
-            let exercise = ExerciseId::new(*exercises.get(*exercise).ok_or_else(missing)?);
-            db::planned_exercises::add(tx, user, id, exercise, sets)
+        for (name, sets) in &state.planned {
+            let missing = || Error::Missing((*name).to_owned());
+            let exercise = ExerciseId::new(*exercises.get(*name).ok_or_else(missing)?);
+            let added = db::planned_exercises::add(tx, user, id, exercise, sets)
                 .await?
                 .ok_or_else(missing)?;
+            planned
+                .entry((state.name.clone(), (*name).to_owned()))
+                .or_insert(added);
         }
         workouts.insert(state.name.clone(), id.get());
     }
@@ -624,7 +689,13 @@ async fn create_workouts(
             db::workouts::set_next(tx, user, find(&state.name)?, Some(find(next)?)).await?;
         }
     }
-    Ok(workouts)
+    Ok((workouts, planned))
+}
+
+#[derive(Clone, Copy)]
+struct Found<'a> {
+    exercises: &'a BTreeMap<String, i64>,
+    planned: &'a PlannedExercises,
 }
 
 async fn create_session(
@@ -632,7 +703,7 @@ async fn create_session(
     user: UserId,
     now: Instant,
     plan: &SessionPlan,
-    exercises: &BTreeMap<String, i64>,
+    found: Found<'_>,
 ) -> Result<SessionId, Error> {
     let local_now = session::local_now(now, Some(&UTC_OFFSET_MINUTES.to_string()));
     let minutes_ago =
@@ -643,18 +714,30 @@ async fn create_session(
             return Err(Error::SecondUnfinished(plan.label.clone()));
         }
     };
-    for (exercise, sets) in &plan.exercises {
-        let missing = || Error::Missing((*exercise).to_owned());
-        let exercise = ExerciseId::new(*exercises.get(*exercise).ok_or_else(missing)?);
-        let added = db::session_exercises::add(tx, user, id, exercise).await?;
-        let added = added.ok_or_else(missing)?;
-        let mut ids = vec![added.set];
-        for _ in 1..sets.len() {
-            ids.extend(db::sets::add(tx, user, added.session_exercise).await?);
+    for (workout, name, sets) in &plan.exercises {
+        let missing = || Error::Missing((*name).to_owned());
+        let (session_exercise, mut ids) = match workout {
+            None => {
+                let exercise = ExerciseId::new(*found.exercises.get(*name).ok_or_else(missing)?);
+                let added = db::session_exercises::add(tx, user, id, exercise).await?;
+                let added = added.ok_or_else(missing)?;
+                (added.session_exercise, vec![added.set])
+            }
+            Some(workout) => {
+                let key = ((*workout).to_owned(), (*name).to_owned());
+                let planned = *found.planned.get(&key).ok_or_else(missing)?;
+                let added = db::session_exercises::add_planned(tx, user, id, planned).await?;
+                let added = added.ok_or_else(missing)?;
+                (added.session_exercise, added.sets)
+            }
+        };
+        while ids.len() < sets.len() {
+            let added = db::sets::add(tx, user, session_exercise).await?;
+            ids.push(added.ok_or_else(missing)?);
         }
         for (set, logged) in ids.into_iter().zip(sets) {
             if let Some((done, minutes)) = logged {
-                db::sets::save(tx, user, set, *done, minutes_ago(*minutes)).await?;
+                db::sets::save(tx, user, set, done.clone(), minutes_ago(*minutes)).await?;
             }
         }
     }

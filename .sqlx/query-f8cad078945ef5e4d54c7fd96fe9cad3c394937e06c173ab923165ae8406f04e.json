@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE sets SET load_g = ?1, reps = ?2, rpe_x10 = ?3, partial_reps = ?4,\n            mini_set_reps = ?5,\n            logged_local = CASE WHEN ?2 IS NULL THEN NULL ELSE coalesce(logged_local, ?6) END\n        WHERE user_id = ?7 AND id = ?8",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 8
+    },
+    "nullable": []
+  },
+  "hash": "f8cad078945ef5e4d54c7fd96fe9cad3c394937e06c173ab923165ae8406f04e"
+}

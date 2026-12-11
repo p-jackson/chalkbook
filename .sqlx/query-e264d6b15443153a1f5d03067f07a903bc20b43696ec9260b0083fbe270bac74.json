@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE sets SET set_type = ?1, rpe_x10 = ?2, partial_reps = ?3, mini_set_reps = ?4,\n            target_reps_min = ?5, target_reps_max = ?6, target_rpe_x10 = ?7,\n            target_backoff_pct = ?8, target_mini_reps = ?9, target_mini_count = ?10\n        WHERE user_id = ?11 AND id = ?12\n        RETURNING (\n            SELECT session_id FROM session_exercises\n            WHERE id = sets.session_exercise_id AND user_id = sets.user_id\n        ) AS \"session!: i64\"",
+  "describe": {
+    "columns": [
+      {
+        "name": "session!: i64",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "session_exercises",
+            "name": "session_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 12
+    },
+    "nullable": [
+      true
+    ]
+  },
+  "hash": "e264d6b15443153a1f5d03067f07a903bc20b43696ec9260b0083fbe270bac74"
+}

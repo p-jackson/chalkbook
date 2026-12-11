@@ -26,12 +26,28 @@ pub struct SetBoxText {
     pub done: Option<String>,
     /// The RPE it was done at, such as `@8`.
     pub rpe: Option<String>,
+    /// What it records beyond its full reps, such as Mini-sets `+4,4,3` or
+    /// Partial Reps `+3p`.
+    pub beyond: Option<String>,
+    /// Its e1RM as shown, such as `≈185`.
+    pub estimate: Option<String>,
+}
+
+impl SetBoxText {
+    fn detail(&self) -> Option<String> {
+        let parts: Vec<&str> = [&self.rpe, &self.beyond, &self.estimate]
+            .into_iter()
+            .filter_map(Option::as_deref)
+            .collect();
+        (!parts.is_empty()).then(|| parts.join(" "))
+    }
 }
 
 /// One Set of a Session Exercise as a box in a [`set_box_grid`]: its number,
-/// its target and what was done, or a dash when it has neither. A filled-in box is tinted and an Extra Set's
-/// border is dashed. It's a `<button>`: `attrs` carry its accessible name and
-/// what tapping it does.
+/// its target and what was done, or a dash when it has neither. Under what was
+/// done is one small line of its RPE, what it did beyond full reps and its
+/// e1RM. A filled-in box is tinted and an Extra Set's border is dashed. It's a
+/// `<button>`: `attrs` carry its accessible name and what tapping it does.
 #[component]
 pub async fn set_box(
     cx: &Cx,
@@ -41,6 +57,7 @@ pub async fn set_box(
     #[default] extra: bool,
     #[default] attrs: Attributes,
 ) -> Result<impl View> {
+    let detail = text.detail();
     Ok(view! {
         <button
             type="button"
@@ -74,8 +91,8 @@ pub async fn set_box(
                     (done)
                 </span>
             }
-            if let Some(rpe) = text.rpe {
-                <span class="text-xs text-muted-foreground">(rpe)</span>
+            if let Some(detail) = detail {
+                <span class="max-w-full truncate text-xs text-muted-foreground">(detail)</span>
             }
         </button>
     })
@@ -106,51 +123,109 @@ pub async fn set_box_grid(cx: &Cx, #[default] child: Child<'_>) -> Result<impl V
     })
 }
 
-pub(crate) const EXAMPLES: &[Example] = &[Example {
-    component: "set-box",
-    name: "states",
-    render: |cx| {
-        view! {
-            set_box_grid(
-                set_box(
-                    number: 1,
-                    text: SetBoxText {
-                        target: Some("1–3 @8".to_owned()),
-                        done: Some("102.5×3".to_owned()),
-                        rpe: Some("@8".to_owned()),
-                    },
-                    filled_in: true,
-                    attrs: attributes! { aria-label="Set 1" },
+pub(crate) const EXAMPLES: &[Example] = &[
+    Example {
+        component: "set-box",
+        name: "states",
+        render: |cx| {
+            view! {
+                set_box_grid(
+                    set_box(
+                        number: 1,
+                        text: SetBoxText {
+                            target: Some("1–3 @8".to_owned()),
+                            done: Some("102.5×3".to_owned()),
+                            rpe: Some("@8".to_owned()),
+                            ..SetBoxText::default()
+                        },
+                        filled_in: true,
+                        attrs: attributes! { aria-label="Set 1" },
+                    )
+                    set_box(
+                        number: 2,
+                        text: SetBoxText {
+                            done: Some("100".to_owned()),
+                            ..SetBoxText::default()
+                        },
+                        filled_in: false,
+                        attrs: attributes! { aria-label="Set 2" },
+                    )
+                    set_box(
+                        number: 3,
+                        text: SetBoxText::default(),
+                        filled_in: false,
+                        attrs: attributes! { aria-label="Set 3" },
+                    )
+                    set_box(
+                        number: 4,
+                        text: SetBoxText {
+                            target: Some("4–6 @8".to_owned()),
+                            done: Some("90×0".to_owned()),
+                            ..SetBoxText::default()
+                        },
+                        filled_in: true,
+                        extra: true,
+                        attrs: attributes! { aria-label="Set 4" },
+                    )
+                    add_set_box(attrs: attributes! { type="button" aria-label="Add a set" })
                 )
-                set_box(
-                    number: 2,
-                    text: SetBoxText {
-                        done: Some("100".to_owned()),
-                        ..SetBoxText::default()
-                    },
-                    filled_in: false,
-                    attrs: attributes! { aria-label="Set 2" },
-                )
-                set_box(
-                    number: 3,
-                    text: SetBoxText::default(),
-                    filled_in: false,
-                    attrs: attributes! { aria-label="Set 3" },
-                )
-                set_box(
-                    number: 4,
-                    text: SetBoxText {
-                        target: Some("4–6 @8".to_owned()),
-                        done: Some("90×0".to_owned()),
-                        rpe: None,
-                    },
-                    filled_in: true,
-                    extra: true,
-                    attrs: attributes! { aria-label="Set 4" },
-                )
-                add_set_box(attrs: attributes! { type="button" aria-label="Add a set" })
-            )
-        }
-        .boxed()
+            }
+            .boxed()
+        },
     },
-}];
+    Example {
+        component: "set-box",
+        name: "set-types",
+        render: |cx| {
+            view! {
+                set_box_grid(
+                    set_box(
+                        number: 1,
+                        text: SetBoxText {
+                            target: Some("1–3 @8".to_owned()),
+                            done: Some("150×3".to_owned()),
+                            rpe: Some("@9".to_owned()),
+                            estimate: Some("≈172".to_owned()),
+                            ..SetBoxText::default()
+                        },
+                        filled_in: true,
+                        attrs: attributes! { aria-label="Set 1" },
+                    )
+                    set_box(
+                        number: 2,
+                        text: SetBoxText {
+                            target: Some("Backoff 4–6 @8 · 85%".to_owned()),
+                            ..SetBoxText::default()
+                        },
+                        filled_in: false,
+                        attrs: attributes! { aria-label="Set 2" },
+                    )
+                    set_box(
+                        number: 3,
+                        text: SetBoxText {
+                            target: Some("Myo-rep 12–15 @9 + 4 × 5".to_owned()),
+                            done: Some("60×14".to_owned()),
+                            rpe: Some("@9".to_owned()),
+                            beyond: Some("+5,4,4".to_owned()),
+                            ..SetBoxText::default()
+                        },
+                        filled_in: true,
+                        attrs: attributes! { aria-label="Set 3" },
+                    )
+                    set_box(
+                        number: 4,
+                        text: SetBoxText {
+                            target: Some("To Failure 10–15".to_owned()),
+                            done: Some("40×12".to_owned()),
+                            beyond: Some("+3p".to_owned()),
+                            ..SetBoxText::default()
+                        },
+                        filled_in: true,
+                        attrs: attributes! { aria-label="Set 4" },
+                    )
+                )
+            }
+            .boxed()
+        },
+    },
+];

@@ -1,5 +1,5 @@
 use domain::{
-    model::{ExerciseId, SessionExerciseId, SessionId, SetId, UserId},
+    model::{ExerciseId, PlannedExerciseId, SessionExerciseId, SessionId, SetId, UserId},
     workout::Direction,
 };
 
@@ -45,6 +45,68 @@ pub async fn add(
     Ok(sets::add(tx, user, id).await?.map(|set| Added {
         session_exercise: id,
         set,
+    }))
+}
+
+/// What [`add_planned`] made.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct AddedPlanned {
+    pub session_exercise: SessionExerciseId,
+    /// A Set per Planned Set, in order.
+    pub sets: Vec<SetId>,
+}
+
+/// Adds a Planned Exercise to the end of a Session, with one empty Set per
+/// Planned Set copying its Set Type and targets. Returns `None`, adding
+/// nothing, unless the user has both.
+pub async fn add_planned(
+    tx: &mut WriteTx,
+    user: UserId,
+    session: SessionId,
+    planned_exercise: PlannedExerciseId,
+) -> Result<Option<AddedPlanned>, Error> {
+    let (user, session, planned_exercise) = (user.get(), session.get(), planned_exercise.get());
+    let id = sqlx::query_scalar!(
+        r#"INSERT INTO session_exercises (
+            user_id, session_id, planned_exercise_id, exercise_id, position
+        )
+        SELECT sessions.user_id, sessions.id, pe.id, pe.exercise_id, (
+            SELECT coalesce(max(position), 0) + 1 FROM session_exercises
+            WHERE session_id = sessions.id
+        )
+        FROM sessions JOIN planned_exercises AS pe ON pe.user_id = sessions.user_id
+        WHERE sessions.user_id = ? AND sessions.id = ? AND sessions.deleted_at IS NULL
+            AND pe.id = ?
+        RETURNING id AS "id!: i64""#,
+        user,
+        session,
+        planned_exercise,
+    )
+    .fetch_optional(tx.conn())
+    .await?;
+    let Some(id) = id else {
+        return Ok(None);
+    };
+    let mut sets = sqlx::query!(
+        r#"INSERT INTO sets (
+            user_id, session_exercise_id, position, set_type, is_extra, target_reps_min,
+            target_reps_max, target_rpe_x10, target_backoff_pct, target_mini_reps,
+            target_mini_count
+        )
+        SELECT user_id, ?1, position, set_type, 0, target_reps_min, target_reps_max,
+            target_rpe_x10, target_backoff_pct, target_mini_reps, target_mini_count
+        FROM planned_sets WHERE user_id = ?2 AND planned_exercise_id = ?3
+        RETURNING id AS "id!: i64", position"#,
+        id,
+        user,
+        planned_exercise,
+    )
+    .fetch_all(tx.conn())
+    .await?;
+    sets.sort_by_key(|set| set.position);
+    Ok(Some(AddedPlanned {
+        session_exercise: SessionExerciseId::new(id),
+        sets: sets.into_iter().map(|set| SetId::new(set.id)).collect(),
     }))
 }
 

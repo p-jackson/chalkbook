@@ -1,5 +1,5 @@
 use domain::{
-    model::{SessionId, SetId},
+    model::{Kg, SessionId, SetId, SetType},
     session::Log,
 };
 use topcoat::router::StatusCode;
@@ -7,6 +7,8 @@ use topcoat::router::StatusCode;
 use crate::support::{TestApp, TestClient, TestResponse, select};
 
 const UTC_OFFSET: &str = "780";
+
+const THIRTEEN_MINI_SETS: [i64; 13] = [4; 13];
 
 pub(crate) async fn logged_in<'a>(app: &'a TestApp, handle: &fixtures::Handle) -> TestClient<'a> {
     let client = TestClient::logged_in(app, handle).await;
@@ -52,10 +54,63 @@ pub(crate) async fn save_set(
     reps: i64,
     rpe: i64,
 ) -> TestResponse {
-    let args = [set.get(), load, reps, rpe].map(int).join(",");
+    let draft = Draft {
+        load,
+        reps,
+        rpe,
+        ..Draft::EMPTY
+    };
+    save_draft(client, set, &draft).await
+}
+
+struct Draft {
+    load: i64,
+    reps: i64,
+    rpe: i64,
+    partial_reps: i64,
+    mini_sets: &'static [i64],
+    mini_set: i64,
+}
+
+impl Draft {
+    const EMPTY: Self = Self {
+        load: 0,
+        reps: -1,
+        rpe: 0,
+        partial_reps: -1,
+        mini_sets: &[],
+        mini_set: -1,
+    };
+}
+
+fn ints(values: &[i64]) -> String {
+    let listed: Vec<String> = values.iter().copied().map(int).collect();
+    format!(r#"{{"t":"Vec","bits":64,"v":[{}]}}"#, listed.join(","))
+}
+
+async fn save_draft(client: &TestClient<'_>, set: SetId, draft: &Draft) -> TestResponse {
+    let numbers = [
+        set.get(),
+        draft.load,
+        draft.reps,
+        draft.rpe,
+        draft.partial_reps,
+    ]
+    .map(int);
+    let args = format!(
+        "{},{},{}",
+        numbers.join(","),
+        ints(draft.mini_sets),
+        int(draft.mini_set)
+    );
     client
         .post_json("/rpc/save-set", &format!("[{args}]"), &[])
         .await
+}
+
+async fn change_type(client: &TestClient<'_>, set: SetId, code: &str) -> TestResponse {
+    let body = format!(r#"[{},"{code}"]"#, int(set.get()));
+    client.post_json("/rpc/set-type", &body, &[]).await
 }
 
 async fn add_set(client: &TestClient<'_>, session_exercise: i64) -> TestResponse {
@@ -74,12 +129,20 @@ pub(crate) async fn overview(client: &TestClient<'_>, session: SessionId) -> Tes
         ("exercise", r#""""#.to_owned()),
         ("number", int(0)),
         ("extra", "false".to_owned()),
+        ("set_type", int(0)),
         ("target", r#""""#.to_owned()),
         ("load_step", int(500)),
         ("load", int(0)),
         ("load_decimals", int(-1)),
         ("reps", int(-1)),
         ("rpe", int(0)),
+        ("partial_reps", int(-1)),
+        ("mini_sets", ints(&[])),
+        ("mini_set", int(-1)),
+        ("estimate", r#""""#.to_owned()),
+        ("edited", "false".to_owned()),
+        ("suggestion", r#""""#.to_owned()),
+        ("suggested_load", int(0)),
         ("field", int(0)),
         ("fresh", "true".to_owned()),
     ];
@@ -143,6 +206,7 @@ async fn logged_out_requests_are_refused_and_change_nothing() {
     assert!(page.location.unwrap().starts_with("/login"));
     for response in [
         save_set(&logged_out, set, 100_000, 5, 80).await,
+        change_type(&logged_out, set, "1").await,
         add_set(&logged_out, before.exercises[0].id.get()).await,
         overview(&logged_out, today).await,
     ] {
@@ -290,7 +354,7 @@ async fn saving_a_set_stamps_it_and_hands_back_the_next_box() {
         "{}",
         response.body
     );
-    let saved = log(&app, &alice, today).await.exercises[0].sets[1];
+    let saved = log(&app, &alice, today).await.exercises[0].sets[1].clone();
     assert_eq!(saved.done.reps, Some(3));
     assert_eq!(
         saved.done.load.map(|load| load.to_string()).as_deref(),
@@ -362,6 +426,190 @@ async fn values_outside_what_a_set_records_are_refused() {
             "{load} {reps} {rpe}: {}",
             response.body
         );
+    }
+    assert_eq!(log(&app, &alice, today).await, before);
+}
+
+#[tokio::test]
+async fn mini_sets_and_partial_reps_beyond_what_a_set_records_are_refused() {
+    let app = TestApp::new().await;
+    let alice = app.load("set-types-session", "alice").await;
+    let client = logged_in(&app, &alice).await;
+    let today = session(&alice, "today");
+    let before = log(&app, &alice, today).await;
+    let myo_rep = before.exercises[1].sets[0].id;
+
+    for draft in [
+        Draft {
+            partial_reps: -2,
+            ..Draft::EMPTY
+        },
+        Draft {
+            partial_reps: 1_000,
+            ..Draft::EMPTY
+        },
+        Draft {
+            mini_sets: &[4, -2],
+            ..Draft::EMPTY
+        },
+        Draft {
+            mini_set: 1_000,
+            ..Draft::EMPTY
+        },
+        Draft {
+            mini_sets: &THIRTEEN_MINI_SETS,
+            ..Draft::EMPTY
+        },
+    ] {
+        let response = save_draft(&client, myo_rep, &draft).await;
+        assert_eq!(
+            response.status,
+            StatusCode::BAD_REQUEST,
+            "{}",
+            response.body
+        );
+    }
+    assert_eq!(log(&app, &alice, today).await, before);
+}
+
+#[tokio::test]
+async fn a_myo_rep_set_saves_its_mini_sets_and_the_one_being_typed() {
+    let app = TestApp::new().await;
+    let alice = app.load("set-types-session", "alice").await;
+    let client = logged_in(&app, &alice).await;
+    let today = session(&alice, "today");
+    let myo_rep = log(&app, &alice, today).await.exercises[1].sets[0].id;
+    let draft = Draft {
+        load: 60_000,
+        reps: 14,
+        rpe: 90,
+        partial_reps: 2,
+        mini_sets: &[5, 4],
+        mini_set: 4,
+    };
+
+    let response = save_draft(&client, myo_rep, &draft).await;
+
+    assert_eq!(response.status, StatusCode::OK, "{}", response.body);
+    let saved = log(&app, &alice, today).await.exercises[1].sets[0]
+        .done
+        .clone();
+    assert_eq!(saved.mini_sets, [5, 4, 4]);
+    assert_eq!(saved.partial_reps, None);
+    let page = client.get(&session_path(today)).await;
+    assert!(
+        box_labels(&page).contains(&"Set 1, Myo-rep: 60 kg × 14 @9 + 5, 4, 4".to_owned()),
+        "{:?}",
+        box_labels(&page)
+    );
+    assert!(page.body.contains("@9 +5,4,4"), "{}", page.body);
+}
+
+#[tokio::test]
+async fn a_to_failure_set_saves_its_partial_reps_and_never_an_rpe() {
+    let app = TestApp::new().await;
+    let alice = app.load("set-types-session", "alice").await;
+    let client = logged_in(&app, &alice).await;
+    let today = session(&alice, "today");
+    let leg_curl = log(&app, &alice, today).await.exercises[2].sets[0].id;
+    let draft = Draft {
+        load: 40_000,
+        reps: 8,
+        rpe: 80,
+        partial_reps: 3,
+        mini_sets: &[4],
+        mini_set: -1,
+    };
+
+    let response = save_draft(&client, leg_curl, &draft).await;
+
+    assert_eq!(response.status, StatusCode::OK, "{}", response.body);
+    let saved = log(&app, &alice, today).await.exercises[2].sets[0]
+        .done
+        .clone();
+    assert_eq!(
+        (saved.rpe, saved.partial_reps, saved.mini_sets),
+        (None, Some(3), vec![])
+    );
+    let page = client.get(&session_path(today)).await;
+    assert!(
+        box_labels(&page).contains(&"Set 1, To Failure: 40 kg × 8 + 3 partial reps".to_owned()),
+        "{:?}",
+        box_labels(&page)
+    );
+    assert!(page.body.contains("+3p ≈51"), "{}", page.body);
+}
+
+#[tokio::test]
+async fn filled_in_sets_show_their_e1rm_and_backoffs_their_suggested_load() {
+    let app = TestApp::new().await;
+    let alice = app.load("set-types-session", "alice").await;
+    let client = logged_in(&app, &alice).await;
+    let today = session(&alice, "today");
+    let top_set = log(&app, &alice, today).await.exercises[0].sets[0].id;
+
+    let page = client.get(&session_path(today)).await;
+
+    assert_eq!(
+        box_labels(&page)[..4],
+        [
+            "Set 1: 150 kg × 3 @9",
+            "Set 2, Backoff: empty",
+            "Set 3, Backoff: empty",
+            "Set 4, Backoff: empty",
+        ]
+    );
+    assert!(page.body.contains("@9 ≈172"), "{}", page.body);
+    assert!(page.body.contains("Backoff 4–6 @8 · 85%"), "{}", page.body);
+    let hint = "Suggested 146.25 kg (85% of ≈172)";
+    assert!(page.body.contains(hint), "{}", page.body);
+
+    save_set(&client, top_set, 140_000, 3, 90).await;
+    let changed = overview(&client, today).await;
+    assert!(
+        changed.body.contains("Suggested 136.25 kg (85% of ≈161)"),
+        "{}",
+        changed.body
+    );
+
+    save_set(&client, top_set, 140_000, 10, 90).await;
+    let outside_the_chart = overview(&client, today).await;
+    assert!(
+        !outside_the_chart.body.contains("Suggested"),
+        "{}",
+        outside_the_chart.body
+    );
+}
+
+#[tokio::test]
+async fn changing_a_sets_type_keeps_its_values_and_hands_back_its_draft() {
+    let app = TestApp::new().await;
+    let alice = app.load("set-types-session", "alice").await;
+    let client = logged_in(&app, &alice).await;
+    let today = session(&alice, "today");
+    let backoff = log(&app, &alice, today).await.exercises[0].sets[1].id;
+    save_set(&client, backoff, 145_000, 5, 80).await;
+
+    let response = change_type(&client, backoff, "3").await;
+
+    assert_eq!(response.status, StatusCode::OK, "{}", response.body);
+    assert!(
+        response.body.contains(r#""target":"4–6""#),
+        "{}",
+        response.body
+    );
+    let changed = log(&app, &alice, today).await.exercises[0].sets[1].clone();
+    assert_eq!(changed.targets.set_type(), SetType::ToFailure);
+    assert_eq!(
+        (changed.done.load.map(Kg::grams), changed.done.reps),
+        (Some(145_000), Some(5))
+    );
+    assert_eq!(changed.done.rpe, None);
+
+    let before = log(&app, &alice, today).await;
+    for code in ["4", "-1", "Backoff", ""] {
+        let refused = change_type(&client, backoff, code).await;
+        assert_eq!(refused.status, StatusCode::BAD_REQUEST, "{code}");
     }
     assert_eq!(log(&app, &alice, today).await, before);
 }
@@ -631,6 +879,7 @@ async fn another_users_session_is_not_found_and_unchanged() {
     }
     for response in [
         save_set(&client, set, 100_000, 5, 80).await,
+        change_type(&client, set, "1").await,
         add_set(&client, exercise).await,
         overview(&client, today).await,
     ] {

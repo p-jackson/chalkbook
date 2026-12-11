@@ -1,0 +1,206 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT sets.id AS \"id!\", sets.session_exercise_id, sets.set_type, sets.load_g,\n            sets.reps, sets.rpe_x10, sets.partial_reps, sets.mini_set_reps,\n            sets.is_extra AS \"is_extra: bool\", sets.logged_local, sets.target_reps_min,\n            sets.target_reps_max, sets.target_rpe_x10, sets.target_backoff_pct,\n            sets.target_mini_reps, sets.target_mini_count\n        FROM sets\n        JOIN session_exercises AS se\n            ON se.id = sets.session_exercise_id AND se.user_id = sets.user_id\n        JOIN sessions ON sessions.id = se.session_id AND sessions.user_id = se.user_id\n        WHERE sets.user_id = ? AND sets.id = ? AND sessions.deleted_at IS NULL",
+  "describe": {
+    "columns": [
+      {
+        "name": "id!",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "sets",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "name": "session_exercise_id",
+        "ordinal": 1,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "sets",
+            "name": "session_exercise_id"
+          }
+        }
+      },
+      {
+        "name": "set_type",
+        "ordinal": 2,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "sets",
+            "name": "set_type"
+          }
+        }
+      },
+      {
+        "name": "load_g",
+        "ordinal": 3,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "sets",
+            "name": "load_g"
+          }
+        }
+      },
+      {
+        "name": "reps",
+        "ordinal": 4,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "sets",
+            "name": "reps"
+          }
+        }
+      },
+      {
+        "name": "rpe_x10",
+        "ordinal": 5,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "sets",
+            "name": "rpe_x10"
+          }
+        }
+      },
+      {
+        "name": "partial_reps",
+        "ordinal": 6,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "sets",
+            "name": "partial_reps"
+          }
+        }
+      },
+      {
+        "name": "mini_set_reps",
+        "ordinal": 7,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "sets",
+            "name": "mini_set_reps"
+          }
+        }
+      },
+      {
+        "name": "is_extra: bool",
+        "ordinal": 8,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "sets",
+            "name": "is_extra"
+          }
+        }
+      },
+      {
+        "name": "logged_local",
+        "ordinal": 9,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "sets",
+            "name": "logged_local"
+          }
+        }
+      },
+      {
+        "name": "target_reps_min",
+        "ordinal": 10,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "sets",
+            "name": "target_reps_min"
+          }
+        }
+      },
+      {
+        "name": "target_reps_max",
+        "ordinal": 11,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "sets",
+            "name": "target_reps_max"
+          }
+        }
+      },
+      {
+        "name": "target_rpe_x10",
+        "ordinal": 12,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "sets",
+            "name": "target_rpe_x10"
+          }
+        }
+      },
+      {
+        "name": "target_backoff_pct",
+        "ordinal": 13,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "sets",
+            "name": "target_backoff_pct"
+          }
+        }
+      },
+      {
+        "name": "target_mini_reps",
+        "ordinal": 14,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "sets",
+            "name": "target_mini_reps"
+          }
+        }
+      },
+      {
+        "name": "target_mini_count",
+        "ordinal": 15,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "sets",
+            "name": "target_mini_count"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      true,
+      true,
+      true,
+      true,
+      true,
+      false,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true
+    ]
+  },
+  "hash": "67498b8a21bf6f347540715a82c5a895e41b52533376a25f1c6a214467e30c37"
+}

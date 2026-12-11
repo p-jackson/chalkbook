@@ -1,5 +1,6 @@
 use domain::{
-    model::{Kg, SessionId, SetId},
+    e1rm,
+    model::{Kg, SessionId, SetId, SetType},
     planned_set::{self, Targets},
     session::{self, Log, SessionExercise, Set, Status, Summary},
 };
@@ -12,14 +13,16 @@ use topcoat::{
         href, module_param, page, query_params, route,
     },
     runtime::{Event, Signal, procedure, shard, signal},
-    view::{View, attributes, component, view},
+    view::{Attributes, View, attributes, component, view},
 };
 use ui::{
     blocks::{
         edit_row::{Place, edit_row},
         link_list::{LinkRowKind, link_list, link_row},
         set_box::{SetBoxText, add_set_box, set_box, set_box_grid},
-        set_sheet::{Saved, SetDraft, SetSheet, load_decimals, set_sheet},
+        set_sheet::{
+            Saved, SetDraft, SetSheet, load_decimals, set_sheet, set_type_code, set_type_of_code,
+        },
         start_prompt::start_prompt,
     },
     components::{
@@ -50,8 +53,6 @@ pub(crate) mod times;
 use exercises::session_exercise_id;
 
 module_param!(pub(crate) session_id: i64 else not_found);
-
-const NO_LOAD_STEP_GRAMS: i64 = 500;
 
 #[query_params]
 #[derive(Serialize)]
@@ -114,22 +115,33 @@ async fn set_entry(
         exercise,
         number,
         extra,
+        set_type,
         target,
         load_step,
         load,
         load_decimals,
         reps,
         rpe,
+        partial_reps,
+        mini_sets,
+        mini_set,
+        estimate,
+        edited,
+        suggestion,
+        suggested_load,
         field,
         fresh,
     } = sheet.clone();
     let id = session;
+    let change_type = change_type_handler(cx, sheet.clone(), &version);
     Ok(view! {
         set_sheet(
             sheet: sheet,
+            max_mini_sets: session::MAX_MINI_SETS,
+            change_type: change_type,
             save: attributes! {
                 @click=$(async |_e: Event| {
-                    let saved = save_set(set.get(), load.get(), reps.get(), rpe.get()).await;
+                    let saved = save_set(set.get(), load.get(), reps.get(), rpe.get(), partial_reps.get(), mini_sets.get(), mini_set.get()).await;
                     open.set(false);
                     version.set(version.get() + 1i64);
                     if saved.ask_to_start {
@@ -141,7 +153,7 @@ async fn set_entry(
             },
             save_next: attributes! {
                 @click=$(async |_e: Event| {
-                    let saved = save_set(set.get(), load.get(), reps.get(), rpe.get()).await;
+                    let saved = save_set(set.get(), load.get(), reps.get(), rpe.get(), partial_reps.get(), mini_sets.get(), mini_set.get()).await;
                     version.set(version.get() + 1i64);
                     if saved.next.is_some() {
                         let next = saved.next.unwrap();
@@ -149,12 +161,20 @@ async fn set_entry(
                         exercise.set(next.exercise);
                         number.set(next.number);
                         extra.set(next.extra);
+                        set_type.set(next.set_type);
                         target.set(next.target);
                         load_step.set(next.load_step);
                         load.set(next.load);
                         load_decimals.set(next.load_decimals);
                         reps.set(next.reps);
                         rpe.set(next.rpe);
+                        partial_reps.set(next.partial_reps);
+                        mini_sets.set(next.mini_sets);
+                        mini_set.set(-1i64);
+                        estimate.set(next.estimate);
+                        edited.set(false);
+                        suggestion.set(next.suggestion);
+                        suggested_load.set(next.suggested_load);
                         field.set(0i64);
                         fresh.set(true);
                     } else {
@@ -179,6 +199,43 @@ async fn set_entry(
             },
         )
     })
+}
+
+fn change_type_handler(cx: &Cx, sheet: SetSheet, version: &Signal<i64>) -> Attributes {
+    let SetSheet {
+        set,
+        set_type,
+        target,
+        rpe,
+        partial_reps,
+        mini_sets,
+        mini_set,
+        estimate,
+        suggestion,
+        suggested_load,
+        field,
+        fresh,
+        ..
+    } = sheet;
+    attributes! {
+        @change=$(async |e: Event| {
+            let changed = change_set_type(set.get(), e.target.value.clone()).await;
+            set_type.set(changed.set_type);
+            target.set(changed.target.clone());
+            partial_reps.set(changed.partial_reps);
+            mini_sets.set(changed.mini_sets.clone());
+            mini_set.set(-1i64);
+            if changed.set_type == 3i64 {
+                rpe.set(0i64);
+            }
+            estimate.set(changed.estimate.clone());
+            suggestion.set(changed.suggestion.clone());
+            suggested_load.set(changed.suggested_load);
+            field.set(0i64);
+            fresh.set(true);
+            version.set(version.get() + 1i64);
+        })
+    }
 }
 
 #[shard("/shards/session-overview")]
@@ -434,12 +491,20 @@ async fn exercise_boxes(
         exercise: exercise_name,
         number,
         extra,
+        set_type,
         target,
         load_step,
         load,
         load_decimals,
         reps,
         rpe,
+        partial_reps,
+        mini_sets,
+        mini_set,
+        estimate,
+        edited,
+        suggestion,
+        suggested_load,
         field,
         fresh,
     } = sheet;
@@ -453,7 +518,7 @@ async fn exercise_boxes(
         .sets
         .iter()
         .enumerate()
-        .map(|(index, set)| (index + 1, *set, draft(&exercise, index, set)))
+        .map(|(index, set)| (index + 1, set.clone(), draft(&exercise, index, set)))
         .collect();
     Ok(view! {
         section(
@@ -474,12 +539,20 @@ async fn exercise_boxes(
                                 exercise_name.set(draft.exercise.clone());
                                 number.set(draft.number);
                                 extra.set(draft.extra);
+                                set_type.set(draft.set_type);
                                 target.set(draft.target.clone());
                                 load_step.set(draft.load_step);
                                 load.set(draft.load);
                                 load_decimals.set(draft.load_decimals);
                                 reps.set(draft.reps);
                                 rpe.set(draft.rpe);
+                                partial_reps.set(draft.partial_reps);
+                                mini_sets.set(draft.mini_sets.clone());
+                                mini_set.set(-1i64);
+                                estimate.set(draft.estimate.clone());
+                                edited.set(false);
+                                suggestion.set(draft.suggestion.clone());
+                                suggested_load.set(draft.suggested_load);
                                 field.set(0i64);
                                 fresh.set(true);
                                 open.set(true);
@@ -503,18 +576,28 @@ async fn exercise_boxes(
     })
 }
 
+#[expect(
+    clippy::too_many_arguments,
+    reason = "a procedure's arguments are what the browser sends: one per value of the draft"
+)]
 #[procedure("/rpc/save-set")]
-pub(crate) async fn save_set(cx: &Cx, set: i64, load: i64, reps: i64, rpe: i64) -> Result<Saved> {
+pub(crate) async fn save_set(
+    cx: &Cx,
+    set: i64,
+    load: i64,
+    reps: i64,
+    rpe: i64,
+    partial_reps: i64,
+    mini_sets: Vec<i64>,
+    mini_set: i64,
+) -> Result<Saved> {
     let user = require_user(cx).await?;
-    let load = (load != 0).then_some(load);
-    let reps = if reps == -1 {
-        None
-    } else {
-        Some(
-            u16::try_from(reps)
-                .ok()
-                .ok_or_bad_request("reps can't be negative")?,
-        )
+    let count = |value: i64| -> Result<Option<u16>> {
+        if value == -1 {
+            return Ok(None);
+        }
+        let value = u16::try_from(value).ok();
+        Ok(Some(value.ok_or_bad_request("reps can't be negative")?))
     };
     let rpe = if rpe == 0 {
         None
@@ -525,13 +608,29 @@ pub(crate) async fn save_set(cx: &Cx, set: i64, load: i64, reps: i64, rpe: i64) 
                 .ok_or_bad_request("RPE is from 6 to 10 in half steps")?,
         )
     };
-    let done = session::done(load, reps, rpe).map_err(|error| {
+    let mut mini_set_reps = Vec::with_capacity(mini_sets.len() + 1);
+    for reps in mini_sets
+        .into_iter()
+        .chain((mini_set != -1).then_some(mini_set))
+    {
+        mini_set_reps.push(count(reps)?.ok_or_bad_request("reps can't be negative")?);
+    }
+    let draft = session::Sent {
+        load_grams: (load != 0).then_some(load),
+        reps: count(reps)?,
+        rpe_tenths: rpe,
+        partial_reps: count(partial_reps)?,
+        mini_sets: mini_set_reps,
+    };
+    let done = session::done(draft).map_err(|error| {
         bad_request(match error {
             session::DoneError::Load => "a Load is above zero",
-            session::DoneError::Reps => "at most 999 reps",
+            session::DoneError::Reps | session::DoneError::PartialReps => "at most 999 reps",
             session::DoneError::Rpe => "RPE is from 6 to 10 in half steps",
+            session::DoneError::MiniSets => "at most 12 Mini-sets of at most 999 reps",
         })
     })?;
+    let filled_in = session::is_filled_in(&done);
     let set = SetId::new(set);
     let mut tx = db::write_tx(pool(cx)).await?;
     let saved = db::sets::save(&mut tx, user, set, done, local_now(cx)).await?;
@@ -540,9 +639,24 @@ pub(crate) async fn save_set(cx: &Cx, set: i64, load: i64, reps: i64, rpe: i64) 
     let log = db::sessions::log(pool(cx), user, session)
         .await?
         .ok_or_not_found()?;
-    let ask_to_start = log.session.status == Status::NotStarted && session::is_filled_in(&done);
+    let ask_to_start = log.session.status == Status::NotStarted && filled_in;
     let next = session::next_set(&log, set).and_then(|next| draft_of(&log, next));
     Ok(Saved { ask_to_start, next })
+}
+
+#[procedure("/rpc/set-type")]
+pub(crate) async fn change_set_type(cx: &Cx, set: i64, set_type: String) -> Result<SetDraft> {
+    let user = require_user(cx).await?;
+    let set_type = set_type_of_code(&set_type).ok_or_bad_request("not a Set Type")?;
+    let set = SetId::new(set);
+    let mut tx = db::write_tx(pool(cx)).await?;
+    let changed = db::sets::change_type(&mut tx, user, set, set_type).await?;
+    tx.commit().await?;
+    let session = changed.ok_or_not_found()?;
+    let log = db::sessions::log(pool(cx), user, session)
+        .await?
+        .ok_or_not_found()?;
+    Ok(draft_of(&log, set).ok_or_not_found()?)
 }
 
 #[procedure("/rpc/add-set")]
@@ -640,45 +754,90 @@ fn target_text(targets: Targets) -> Option<String> {
 }
 
 fn box_text(set: &Set) -> SetBoxText {
-    let done = set.done;
+    let done = &set.done;
     let text = match (done.load, done.reps) {
         (Some(load), Some(reps)) => Some(format!("{load}×{reps}")),
         (None, Some(reps)) => Some(format!("{reps} reps")),
         (Some(load), None) => Some(load.to_string()),
         (None, None) => None,
     };
+    let target = match set.targets.set_type() {
+        SetType::Straight => target_text(set.targets),
+        SetType::Backoff | SetType::MyoRep | SetType::ToFailure => {
+            Some(planned_set::describe_with_type(set.targets))
+        }
+    };
+    let filled_in = session::is_filled_in(done);
     SetBoxText {
-        target: target_text(set.targets),
+        target,
         done: text,
         rpe: done.reps.and(done.rpe).map(|rpe| format!("@{rpe}")),
+        beyond: filled_in.then(|| session::beyond_full_reps(done)).flatten(),
+        estimate: estimate(set),
     }
 }
 
+fn estimate(set: &Set) -> Option<String> {
+    session::e1rm(set).map(e1rm::approximately)
+}
+
 fn box_label(number: usize, set: &Set) -> String {
-    let done = set.done;
+    let done = &set.done;
     let rpe = done.rpe.map_or_else(String::new, |rpe| format!(" @{rpe}"));
+    let beyond = match (done.partial_reps, done.mini_sets.as_slice()) {
+        (Some(partial_reps), _) => format!(" + {partial_reps} partial reps"),
+        (None, []) => String::new(),
+        (None, mini_sets) => {
+            let listed: Vec<String> = mini_sets.iter().map(u16::to_string).collect();
+            format!(" + {}", listed.join(", "))
+        }
+    };
     let what = match (done.load, done.reps) {
-        (Some(load), Some(reps)) => format!("{load} kg × {reps}{rpe}"),
-        (None, Some(reps)) => format!("{reps} reps{rpe}"),
+        (Some(load), Some(reps)) => format!("{load} kg × {reps}{rpe}{beyond}"),
+        (None, Some(reps)) => format!("{reps} reps{rpe}{beyond}"),
         (Some(load), None) => format!("{load} kg, empty"),
         (None, None) => "empty".to_owned(),
     };
-    format!("Set {number}: {what}")
+    match set.targets.set_type() {
+        SetType::Straight => format!("Set {number}: {what}"),
+        set_type @ (SetType::Backoff | SetType::MyoRep | SetType::ToFailure) => {
+            format!("Set {number}, {}: {what}", set_type.label())
+        }
+    }
 }
 
 fn draft(exercise: &SessionExercise, index: usize, set: &Set) -> SetDraft {
     let load = set.done.load.map_or(0, Kg::grams);
+    let suggestion = session::backoff_suggestion(exercise, index);
     SetDraft {
         set: set.id.get(),
         exercise: exercise.name.clone(),
         number: i64::try_from(index + 1).unwrap_or(i64::MAX),
         extra: set.is_extra,
+        set_type: set_type_code(set.targets.set_type()),
         target: target_text(set.targets).unwrap_or_default(),
-        load_step: exercise.load_step.map_or(NO_LOAD_STEP_GRAMS, Kg::grams),
+        load_step: exercise.load_step.unwrap_or(e1rm::NO_LOAD_STEP).grams(),
         load,
         load_decimals: load_decimals(load),
         reps: set.done.reps.map_or(-1, i64::from),
         rpe: set.done.rpe.map_or(0, |rpe| i64::from(rpe.tenths())),
+        partial_reps: set.done.partial_reps.map_or(-1, i64::from),
+        mini_sets: set
+            .done
+            .mini_sets
+            .iter()
+            .map(|reps| i64::from(*reps))
+            .collect(),
+        estimate: estimate(set).unwrap_or_default(),
+        suggestion: suggestion.map_or_else(String::new, |found| {
+            format!(
+                "Suggested {} kg ({}% of {})",
+                found.load,
+                found.percent,
+                e1rm::approximately(found.of)
+            )
+        }),
+        suggested_load: suggestion.map_or(0, |found| found.load.grams()),
     }
 }
 
