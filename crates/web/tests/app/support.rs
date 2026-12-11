@@ -274,16 +274,25 @@ fn form_urlencode(text: &str) -> String {
 }
 
 fn assets() -> AssetBundle {
-    static DIR: OnceLock<PathBuf> = OnceLock::new();
-    let dir = DIR.get_or_init(|| {
-        let exe = std::env::current_exe().unwrap();
-        let dir = exe.with_extension("assets");
-        let binary = std::fs::read(&exe).unwrap();
-        let config = topcoat_asset::BundlerConfig::new().cache_dir(dir.join("cache"));
-        topcoat_asset::Bundler::new(&config)
-            .bundle(&binary, &dir)
-            .unwrap();
-        dir
-    });
-    AssetBundle::load_dir(dir).unwrap()
+    static BUNDLE: OnceLock<AssetBundle> = OnceLock::new();
+    BUNDLE
+        .get_or_init(|| {
+            let exe = std::env::current_exe().unwrap();
+            let dir = exe.with_extension("assets");
+            let other_test_processes_bundling_the_same_dir =
+                std::fs::File::create(exe.with_extension("assets.lock")).unwrap();
+            other_test_processes_bundling_the_same_dir.lock().unwrap();
+            let modified = |path: &std::path::Path| std::fs::metadata(path)?.modified();
+            let bundled_since_built = modified(&dir.join(topcoat_asset::MANIFEST_NAME))
+                .is_ok_and(|bundled| bundled >= modified(&exe).unwrap());
+            if !bundled_since_built {
+                let binary = std::fs::read(&exe).unwrap();
+                let config = topcoat_asset::BundlerConfig::new().cache_dir(dir.join("cache"));
+                topcoat_asset::Bundler::new(&config)
+                    .bundle(&binary, &dir)
+                    .unwrap();
+            }
+            AssetBundle::load_dir(&dir).unwrap()
+        })
+        .clone()
 }
