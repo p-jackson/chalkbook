@@ -123,6 +123,16 @@ pub(crate) fn exercise_href(cx: &Cx, id: ExerciseId) -> String {
     href!(exercise_page, exercise_id: id.get()).resolve(cx)
 }
 
+pub(crate) fn exercise_href_back_to(cx: &Cx, id: ExerciseId, back: String) -> String {
+    let query = ExerciseQuery {
+        back: Some(back),
+        saved: None,
+    };
+    href!(exercise_page, exercise_id: id.get())
+        .query(query)
+        .resolve(cx)
+}
+
 pub(super) fn unarchive_href(cx: &Cx, id: ExerciseId) -> String {
     href!(unarchive_exercise, exercise_id: id.get())
         .query(ExerciseQuery::keeping_back(cx))

@@ -369,6 +369,11 @@ pub const ALL: &[Named] = &[
         build: left_open,
     },
     Named {
+        name: "logging-with-history",
+        description: "workouts plus three Sessions copied from Planned Exercises: `last-time`, finished 3 days ago, with Powerlifting Day 1's Squat (150 × 3 @9 and three Backoffs) and Lat Pulldown (a Myo-rep Set); the ad hoc `yesterday`, one Squat Set of 100 × 8 @7; and `today`, started 30 minutes ago, with Day 1's Squat and Lat Pulldown and Day 2's Deadlift, never done, all empty",
+        build: logging_with_history,
+    },
+    Named {
         name: "set-types-session",
         description: "workouts plus the ad hoc Session `today`, started 30 minutes ago, copied from Planned Exercises: Squat from Powerlifting Day 1 with its top set filled in (150 × 3 @9) and three empty 85% Backoffs, Lat Pulldown's empty Myo-rep Set, and Leg Curl's two empty To Failure Sets from Day 2",
         build: set_types_session,
@@ -534,6 +539,57 @@ fn set_types_session(now: Instant, user: &str) -> Fixture {
             ("Powerlifting Day 2", "Leg Curl", vec![]),
         ],
     )
+}
+
+fn logging_with_history(now: Instant, user: &str) -> Fixture {
+    let three_days_ago = |minutes: i64| 3 * MINUTES_IN_A_DAY + minutes;
+    let yesterday = |minutes: i64| MINUTES_IN_A_DAY + minutes;
+    let myo_rep = Done {
+        mini_sets: vec![5, 4, 4],
+        ..done(60_000, 14, 90)
+    };
+    workouts(now, user)
+        .planned_session(
+            "last-time",
+            SessionState::Finished {
+                started: three_days_ago(70),
+                ended: three_days_ago(10),
+            },
+            vec![
+                (
+                    "Powerlifting Day 1",
+                    "Squat",
+                    vec![
+                        Some((done(150_000, 3, 90), three_days_ago(60))),
+                        Some((done(127_500, 5, 80), three_days_ago(55))),
+                        Some((done(127_500, 5, 80), three_days_ago(50))),
+                        Some((done(127_500, 4, 85), three_days_ago(45))),
+                    ],
+                ),
+                (
+                    "Powerlifting Day 1",
+                    "Lat Pulldown",
+                    vec![Some((myo_rep, three_days_ago(20)))],
+                ),
+            ],
+        )
+        .session(
+            "yesterday",
+            SessionState::Finished {
+                started: yesterday(30),
+                ended: yesterday(10),
+            },
+            vec![("Squat", vec![Some((done(100_000, 8, 70), yesterday(20)))])],
+        )
+        .planned_session(
+            "today",
+            SessionState::InProgress { started: 30 },
+            vec![
+                ("Powerlifting Day 1", "Squat", vec![]),
+                ("Powerlifting Day 1", "Lat Pulldown", vec![]),
+                ("Powerlifting Day 2", "Deadlift", vec![]),
+            ],
+        )
 }
 
 fn reps(from: u8, to: u8) -> RepRange {

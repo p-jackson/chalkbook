@@ -1,0 +1,50 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT se.id AS \"id!\", sessions.started_local AS \"started_local!\",\n            workouts.name AS \"workout_name?\"\n        FROM session_exercises AS cur\n        JOIN session_exercises AS se\n            ON se.planned_exercise_id = cur.planned_exercise_id AND se.user_id = cur.user_id\n        JOIN sessions ON sessions.id = se.session_id AND sessions.user_id = se.user_id\n        LEFT JOIN workouts\n            ON workouts.id = sessions.workout_id AND workouts.user_id = sessions.user_id\n        WHERE cur.user_id = ? AND cur.id = ? AND se.session_id <> cur.session_id\n            AND sessions.ended_local IS NOT NULL AND sessions.deleted_at IS NULL\n            AND EXISTS (\n                SELECT 1 FROM sets\n                WHERE sets.session_exercise_id = se.id AND sets.user_id = se.user_id\n                    AND sets.reps IS NOT NULL\n            )\n        ORDER BY sessions.ended_local DESC, sessions.id DESC, se.position DESC\n        LIMIT 1",
+  "describe": {
+    "columns": [
+      {
+        "name": "id!",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "session_exercises",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "name": "started_local!",
+        "ordinal": 1,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "sessions",
+            "name": "started_local"
+          }
+        }
+      },
+      {
+        "name": "workout_name?",
+        "ordinal": 2,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "workouts",
+            "name": "name"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": [
+      false,
+      true,
+      true
+    ]
+  },
+  "hash": "608db34734c4b0383b610b8ec6e663863ed98ed0b9b9c1e8deb6d22f13aea8a4"
+}
