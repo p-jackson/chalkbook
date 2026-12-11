@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE sessions SET deleted_at = ? WHERE user_id = ? AND id = ? AND deleted_at IS NULL",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": []
+  },
+  "hash": "97c109a5b17ce19821f10456ee369ad88144ad3f351944cdf8381506ef15535a"
+}

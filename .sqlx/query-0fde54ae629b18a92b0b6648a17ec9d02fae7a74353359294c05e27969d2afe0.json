@@ -1,0 +1,62 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT sessions.id AS \"id!\", workouts.name AS \"workout_name?\",\n            sessions.started_local, sessions.ended_local\n        FROM sessions\n        LEFT JOIN workouts\n            ON workouts.id = sessions.workout_id AND workouts.user_id = sessions.user_id\n        WHERE sessions.user_id = ? AND sessions.id = ? AND sessions.deleted_at IS NULL",
+  "describe": {
+    "columns": [
+      {
+        "name": "id!",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "sessions",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "name": "workout_name?",
+        "ordinal": 1,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "workouts",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "name": "started_local",
+        "ordinal": 2,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "sessions",
+            "name": "started_local"
+          }
+        }
+      },
+      {
+        "name": "ended_local",
+        "ordinal": 3,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "sessions",
+            "name": "ended_local"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": [
+      false,
+      true,
+      true,
+      true
+    ]
+  },
+  "hash": "0fde54ae629b18a92b0b6648a17ec9d02fae7a74353359294c05e27969d2afe0"
+}

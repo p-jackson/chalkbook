@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE session_exercises\n        SET planned_exercise_id = CASE WHEN exercise_id = ?1 THEN planned_exercise_id END,\n            exercise_id = ?1\n        WHERE user_id = ?2 AND id = ?3\n            AND EXISTS (\n                SELECT 1 FROM exercises\n                WHERE exercises.id = ?1 AND exercises.user_id = ?2\n                    AND exercises.archived_at IS NULL\n            )\n            AND EXISTS (\n                SELECT 1 FROM sessions\n                WHERE sessions.id = session_exercises.session_id AND sessions.user_id = ?2\n                    AND sessions.deleted_at IS NULL\n            )",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": []
+  },
+  "hash": "d5183f2c1857833fc1b3cb79c2878d4dc065c59d45549cdfafabba5bbd68bdd9"
+}

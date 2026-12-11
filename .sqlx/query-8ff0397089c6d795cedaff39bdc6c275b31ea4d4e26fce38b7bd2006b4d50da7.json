@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO sets (\n            user_id, session_exercise_id, position, set_type, is_extra, target_reps_min,\n            target_reps_max, target_rpe_x10, target_backoff_pct, target_mini_reps,\n            target_mini_count\n        )\n        SELECT se.user_id, se.id, coalesce(previous.position, 0) + 1,\n            coalesce(previous.set_type, 'straight'), 0, previous.target_reps_min,\n            previous.target_reps_max, previous.target_rpe_x10, previous.target_backoff_pct,\n            previous.target_mini_reps, previous.target_mini_count\n        FROM session_exercises AS se\n        JOIN sessions ON sessions.id = se.session_id AND sessions.user_id = se.user_id\n        LEFT JOIN sets AS previous ON previous.id = (\n            SELECT id FROM sets\n            WHERE session_exercise_id = se.id AND user_id = se.user_id\n            ORDER BY position DESC LIMIT 1\n        )\n        WHERE se.user_id = ? AND se.id = ? AND sessions.deleted_at IS NULL\n        RETURNING id AS \"id!: i64\"",
+  "describe": {
+    "columns": [
+      {
+        "name": "id!: i64",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "sets",
+            "name": "id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "8ff0397089c6d795cedaff39bdc6c275b31ea4d4e26fce38b7bd2006b4d50da7"
+}

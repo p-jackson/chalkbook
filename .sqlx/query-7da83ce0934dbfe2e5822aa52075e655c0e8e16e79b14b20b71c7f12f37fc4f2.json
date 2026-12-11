@@ -1,0 +1,21 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT EXISTS (\n            SELECT 1 FROM planned_exercises WHERE exercise_id = ?1 AND user_id = ?2\n        ) OR EXISTS (\n            SELECT 1 FROM session_exercises WHERE exercise_id = ?1 AND user_id = ?2\n        ) AS \"in_use!: bool\"",
+  "describe": {
+    "columns": [
+      {
+        "name": "in_use!: bool",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "7da83ce0934dbfe2e5822aa52075e655c0e8e16e79b14b20b71c7f12f37fc4f2"
+}

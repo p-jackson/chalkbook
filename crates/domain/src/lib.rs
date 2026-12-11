@@ -30,5 +30,8 @@ pub mod name;
 /// Planned Sets: what each Set Type's targets are, how they change, and how they
 /// read in a summary.
 pub mod planned_set;
+/// Sessions: what was done in the gym, the rules of their lifecycle, and how
+/// their floating wall-clock times read (ADR 0008).
+pub mod session;
 /// Workouts: the plans a user follows, made of ordered Planned Exercises.
 pub mod workout;

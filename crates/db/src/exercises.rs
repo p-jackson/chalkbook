@@ -179,8 +179,8 @@ pub async fn remove(
 }
 
 /// Whether anything refers to the Exercise, so it can't be deleted: a Planned
-/// Exercise in any of the user's Workouts. Session Exercises (#33) add
-/// themselves here, and their foreign key refuses the delete if they're missed.
+/// Exercise in any of the user's Workouts, or a Session Exercise in any of their
+/// Sessions, deleted ones included until they're purged.
 pub async fn is_in_use(
     tx: &mut WriteTx,
     user: UserId,
@@ -190,7 +190,9 @@ pub async fn is_in_use(
     let exercise = exercise.get();
     sqlx::query_scalar!(
         r#"SELECT EXISTS (
-            SELECT 1 FROM planned_exercises WHERE exercise_id = ? AND user_id = ?
+            SELECT 1 FROM planned_exercises WHERE exercise_id = ?1 AND user_id = ?2
+        ) OR EXISTS (
+            SELECT 1 FROM session_exercises WHERE exercise_id = ?1 AND user_id = ?2
         ) AS "in_use!: bool""#,
         exercise,
         user,

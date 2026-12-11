@@ -1,0 +1,38 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT se.session_id, se.position FROM session_exercises AS se\n        JOIN sessions ON sessions.id = se.session_id AND sessions.user_id = se.user_id\n        WHERE se.user_id = ? AND se.id = ? AND sessions.deleted_at IS NULL",
+  "describe": {
+    "columns": [
+      {
+        "name": "session_id",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "session_exercises",
+            "name": "session_id"
+          }
+        }
+      },
+      {
+        "name": "position",
+        "ordinal": 1,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "session_exercises",
+            "name": "position"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": [
+      false,
+      false
+    ]
+  },
+  "hash": "140709e8a02068a378dacf0546aee9e0b5519a92a348cf1ef6e57dddd1179f7c"
+}

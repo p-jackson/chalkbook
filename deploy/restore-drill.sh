@@ -53,4 +53,12 @@ echo "users: $users"
 newest_login="$(query "SELECT coalesce(strftime('%Y-%m-%dT%H:%M:%SZ', max(created_at) / 1000, 'unixepoch'), 'never') FROM logins")"
 echo "newest login created: $newest_login"
 
+# A backup that stopped replicating still restores cleanly, so check it holds
+# recent training: someone logs a Session at least every two weeks. Deleted
+# Sessions count, since they're still in the backup until the purge.
+newest_session="$(query "SELECT coalesce(strftime('%Y-%m-%dT%H:%M:%SZ', max(created_at) / 1000, 'unixepoch'), 'never') FROM sessions")"
+echo "newest session created: $newest_session"
+recent_sessions="$(query "SELECT count(*) FROM sessions WHERE created_at >= (unixepoch('now') - 14 * 24 * 60 * 60) * 1000")"
+[ "$recent_sessions" -ge 1 ] || fail "the newest Session in the backup is more than 14 days old ($newest_session)"
+
 echo "restore drill: passed"

@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE sessions SET started_local = ?, ended_local = ? WHERE user_id = ? AND id = ?",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 4
+    },
+    "nullable": []
+  },
+  "hash": "12c70bff3ca10a36c4b34dfec982003d3f9637a97dbbdf0d649b883df77a311a"
+}

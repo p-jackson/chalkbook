@@ -1,0 +1,33 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT sessions.started_local, (\n            SELECT min(sets.logged_local) FROM sets JOIN session_exercises AS se\n                ON se.id = sets.session_exercise_id AND se.user_id = sets.user_id\n            WHERE se.session_id = sessions.id AND se.user_id = sessions.user_id\n        ) AS \"first_logged?: i64\"\n        FROM sessions\n        WHERE user_id = ? AND id = ? AND ended_local IS NULL AND deleted_at IS NULL",
+  "describe": {
+    "columns": [
+      {
+        "name": "started_local",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "sessions",
+            "name": "started_local"
+          }
+        }
+      },
+      {
+        "name": "first_logged?: i64",
+        "ordinal": 1,
+        "type_info": "Integer",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": [
+      true,
+      true
+    ]
+  },
+  "hash": "2bb743505ee86b6439798d664b51c4ebd1af22f58aae88eeded2bcf47a796627"
+}

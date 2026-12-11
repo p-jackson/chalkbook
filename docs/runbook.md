@@ -204,6 +204,7 @@ The run's log says which check failed. It logs only counts and dates.
 - **`integrity_check` failed.** Restore an earlier point (**Undo bad data**) into a side file and find the last good one.
 - **The latest migration doesn't match.** `main` has a migration that production hasn't applied. Either the last deploy failed (see the Actions tab), or replication stopped before it.
 - **No users.** The bucket holds the wrong database. Check `BUCKET_NAME`.
+- **The newest Session is more than 14 days old.** Replication may have stopped while the Machine kept serving, so the backup is stale: compare with the newest Session in the app, and check `fly logs` for Litestream errors. If nobody has logged a Session in two weeks, the backup is fine and the drill passes again after the next one.
 
 To rehearse the drill without Tigris, run `deploy/restore-drill.sh` against a local `type: file` replica: point `LITESTREAM_CONFIG` at a config that names it.
 
