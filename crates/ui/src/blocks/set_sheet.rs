@@ -59,6 +59,34 @@ pub struct SetSheet {
     pub fresh: Signal<bool>,
 }
 
+/// What the [`set_sheet`] opens with for one Set: which it is and what was
+/// done so far, held the way [`SetSheet`] holds them.
+#[record]
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SetDraft {
+    pub set: i64,
+    pub exercise: String,
+    pub number: i64,
+    pub extra: bool,
+    pub target: String,
+    pub load_step: i64,
+    pub load: i64,
+    pub load_decimals: i64,
+    pub reps: i64,
+    pub rpe: i64,
+}
+
+/// What saving a [`SetSheet`] tells the page.
+#[record]
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Saved {
+    /// The Set was filled in before the Session was started, so the page asks
+    /// to start it.
+    pub ask_to_start: bool,
+    /// The Set whose box comes next, if any, for Save · next set.
+    pub next: Option<SetDraft>,
+}
+
 impl SetSheet {
     /// A closed sheet.
     pub fn new(cx: &Cx) -> Self {
