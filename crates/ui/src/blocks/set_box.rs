@@ -29,7 +29,7 @@ pub struct SetBoxText {
 }
 
 /// One Set of a Session Exercise as a box in a [`set_box_grid`]: its number,
-/// its target and what was done. A filled-in box is tinted and an Extra Set's
+/// its target and what was done, or a dash when it has neither. A filled-in box is tinted and an Extra Set's
 /// border is dashed. It's a `<button>`: `attrs` carry its accessible name and
 /// what tapping it does.
 #[component]
@@ -61,9 +61,11 @@ pub async fn set_box(
                     "Extra"
                 </span>
             }
-            <span class="max-w-full truncate text-xs text-muted-foreground">
-                (text.target.unwrap_or_else(|| "–".to_owned()))
-            </span>
+            if let Some(target) = text.target {
+                <span class="max-w-full truncate text-xs text-muted-foreground">(target)</span>
+            } else if text.done.is_none() {
+                <span class="text-xs text-muted-foreground">"–"</span>
+            }
             if let Some(done) = text.done {
                 <span class=(class!(
                     "max-w-full truncate text-sm font-semibold tabular-nums",
