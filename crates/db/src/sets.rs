@@ -103,10 +103,10 @@ pub async fn add(
     Ok(id.map(SetId::new))
 }
 
-/// Records what was done in a Set. It's stamped as logged at `now` when it
-/// first has reps, and loses that stamp if its reps are cleared. A To Failure
-/// Set never keeps an RPE. Returns the Set's Session, or `None` unless the user
-/// has the Set.
+/// Records what was done in a Set. It's stamped as logged at `now`, or at its
+/// Session's end once that's finished, when it first has reps, and loses that
+/// stamp if its reps are cleared. A To Failure Set never keeps an RPE. Returns
+/// the Set's Session, or `None` unless the user has the Set.
 pub async fn save(
     tx: &mut WriteTx,
     user: UserId,
@@ -115,8 +115,8 @@ pub async fn save(
     now: LocalDateTime,
 ) -> Result<Option<SessionId>, Error> {
     let (user, set) = (user.get(), set.get());
-    let Some(session) = sqlx::query_scalar!(
-        r#"SELECT sessions.id AS "id!: i64" FROM sets
+    let Some(session) = sqlx::query!(
+        r#"SELECT sessions.id AS "id!: i64", sessions.ended_local FROM sets
         JOIN session_exercises AS se
             ON se.id = sets.session_exercise_id AND se.user_id = sets.user_id
         JOIN sessions ON sessions.id = se.session_id AND sessions.user_id = se.user_id
@@ -132,7 +132,7 @@ pub async fn save(
     let load = done.load.map(Kg::grams);
     let reps = done.reps;
     let rpe = done.rpe.map(Rpe::tenths);
-    let now = now.millis();
+    let now = session.ended_local.unwrap_or(now.millis());
     sqlx::query!(
         "UPDATE sets SET load_g = ?1, reps = ?2,
             rpe_x10 = CASE WHEN set_type = 'to_failure' THEN NULL ELSE ?3 END,
@@ -147,5 +147,31 @@ pub async fn save(
     )
     .execute(tx.conn())
     .await?;
-    Ok(Some(SessionId::new(session)))
+    Ok(Some(SessionId::new(session.id)))
+}
+
+/// Changes when a filled-in Set was logged, to backdate it. Returns whether
+/// the user has the Set and it's filled in.
+pub async fn set_logged(
+    tx: &mut WriteTx,
+    user: UserId,
+    set: SetId,
+    at: LocalDateTime,
+) -> Result<bool, Error> {
+    let (user, set, at) = (user.get(), set.get(), at.millis());
+    let changed = sqlx::query!(
+        "UPDATE sets SET logged_local = ?1
+        WHERE user_id = ?2 AND id = ?3 AND logged_local IS NOT NULL AND EXISTS (
+            SELECT 1 FROM session_exercises AS se
+            JOIN sessions ON sessions.id = se.session_id AND sessions.user_id = se.user_id
+            WHERE se.id = sets.session_exercise_id AND se.user_id = ?2
+                AND sessions.deleted_at IS NULL
+        )",
+        at,
+        user,
+        set,
+    )
+    .execute(tx.conn())
+    .await?;
+    Ok(changed.rows_affected() == 1)
 }

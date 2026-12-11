@@ -345,3 +345,30 @@ async fn a_second_unfinished_session_is_refused() {
 
     assert!(matches!(result, Err(Error::SecondUnfinished(label)) if label == "two"));
 }
+
+#[tokio::test]
+async fn the_session_history_fixture_spans_last_month() {
+    let (_dir, pool) = database().await;
+
+    let handle = load_named(&pool, "session-history").await;
+
+    let listed = db::sessions::list(&pool, handle.user_id()).await.unwrap();
+    let ids: Vec<i64> = listed.iter().map(|found| found.session.id.get()).collect();
+    assert_eq!(
+        ids,
+        ["today", "yesterday", "last-month"].map(|label| handle.sessions[label])
+    );
+    let last_month = &listed[2];
+    assert_eq!(
+        last_month.session.status,
+        Status::Finished {
+            started: local_minutes_ago(10 * 24 * 60 + 90),
+            ended: local_minutes_ago(10 * 24 * 60 + 30),
+        }
+    );
+    assert_eq!((last_month.filled_in, last_month.sets), (3, 3));
+    let Status::Finished { started, .. } = last_month.session.status else {
+        panic!("finished")
+    };
+    assert_eq!(session::month(started), "December 2025");
+}

@@ -20,6 +20,7 @@ mod name_error;
 #[cfg(feature = "test-support")]
 mod playground;
 mod pre_migrate;
+mod purge;
 mod shell;
 
 /// Builds the app's router around an open, migrated database.

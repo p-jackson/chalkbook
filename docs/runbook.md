@@ -63,6 +63,14 @@ fly ssh console -C "chalkbook user delete someone@example.com"
 
 `set-password` asks for the new password twice without showing it, which needs the `--pty`, and logs the user out everywhere. If they were locked out by "Too many attempts", they still have to wait it out (15 minutes at most): the server holds that count in memory. `delete` removes the user and everything they own, and doesn't ask first. **Undo bad data** is the only way back.
 
+To bring back a Session someone deleted by mistake, take its id from its `/sessions/<id>` URL:
+
+```sh
+fly ssh console -C "chalkbook session restore 42"
+```
+
+Deleted Sessions only hide, and `chalkbook serve` purges them for good 30 days after they were deleted, at startup and then daily. Restore refuses a Session that's unfinished while its user has started another: they have to finish or delete that one first. After the purge, **Undo bad data** is the only way back.
+
 `sqlite3` is in the image too, for looking around: `fly ssh console -C "sqlite3 -readonly /data/chalkbook.db '.tables'"`.
 
 ## First deploy

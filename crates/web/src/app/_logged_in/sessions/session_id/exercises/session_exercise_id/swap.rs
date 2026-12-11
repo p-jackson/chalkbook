@@ -9,10 +9,10 @@ use topcoat::{
     },
     view::{View, view},
 };
-use ui::{shell::Tab, text::note};
+use ui::text::note;
 
 use super::{
-    super::super::{parent, session_href, session_id},
+    super::super::{after_change_href, parent, session_id, tab},
     requested_session_exercise, session_exercise_id,
 };
 use crate::{
@@ -29,7 +29,7 @@ async fn swap_page(cx: &Cx) -> Result<impl View> {
     Ok(view! {
         shell(
             title: "Swap exercise",
-            tab: Tab::Today,
+            tab: tab(&log),
             parent: Some(parent(cx, &log)),
             note(
                 (format!(
@@ -68,7 +68,7 @@ async fn swap_exercise(cx: &Cx, Form(form): Form<PickForm>) -> Result<SeeOther> 
     if !swapped {
         return Err(not_found().into());
     }
-    Ok(see_other(session_href(cx, session)))
+    Ok(see_other(after_change_href(cx, &log)))
 }
 
 pub(crate) fn swap_href(cx: &Cx, session: SessionId, exercise: SessionExerciseId) -> String {

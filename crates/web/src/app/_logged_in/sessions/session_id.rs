@@ -42,7 +42,10 @@ use crate::{
     shell::{Parent, shell},
 };
 
+pub(crate) mod delete;
 pub(crate) mod exercises;
+pub(crate) mod sets;
+pub(crate) mod times;
 
 use exercises::session_exercise_id;
 
@@ -68,23 +71,18 @@ impl EditQuery {
 async fn session_page(cx: &Cx) -> Result<impl View> {
     let log = requested_log(cx).await?;
     let id = log.session.id;
-    let finished = matches!(log.session.status, Status::Finished { .. });
-    let editing = EditQuery::is_on(cx) && !finished;
+    let finished = is_finished(&log);
+    let editing = EditQuery::is_on(cx);
     let sheet = SetSheet::new(cx);
     let version = signal(cx, || 0i64);
-    let (tab, parent) = if finished {
-        let parent = Parent {
-            href: href!(super::sessions_page).resolve(cx),
-            title: "Sessions".to_owned(),
-        };
-        (Tab::Sessions, Some(parent))
-    } else {
-        (Tab::Today, None)
-    };
+    let parent = finished.then(|| Parent {
+        href: href!(super::sessions_page).resolve(cx),
+        title: "Sessions".to_owned(),
+    });
     Ok(view! {
         shell(
             title: log.session.name.clone(),
-            tab: tab,
+            tab: tab(&log),
             parent: parent,
             session: Some(id),
             session_overview(
@@ -94,7 +92,7 @@ async fn session_page(cx: &Cx) -> Result<impl View> {
                 refresh: version.clone(),
                 sheet: sheet.clone(),
             )
-            if !finished {
+            if !finished || editing {
                 set_entry(session: id, sheet: sheet, version: version)
             }
         )
@@ -197,12 +195,13 @@ pub(crate) async fn session_overview(
         .await?
         .ok_or_not_found()?;
     let id = log.session.id;
-    let unfinished = !matches!(log.session.status, Status::Finished { .. });
+    let unfinished = !is_finished(&log);
     let summary = summary(&log);
     let left_open = session::left_open(&summary, local_now(cx));
     let can_finish = summary.filled_in > 0;
     let status = status_line(&summary, cx);
-    let edit = (unfinished && !log.exercises.is_empty()).then(|| {
+    let editable = unfinished || editing;
+    let edit = (!unfinished || !log.exercises.is_empty()).then(|| {
         let (label, edit_href) = if editing {
             ("Done", session_href(cx, id))
         } else {
@@ -244,7 +243,9 @@ pub(crate) async fn session_overview(
                         )
                     </form>
                 }
-                if editing {
+                if editing && !unfinished {
+                    finished_editor(log: log.clone(), sheet: sheet.clone(), refresh: refresh.clone())
+                } else if editing {
                     section(
                         title: "Exercises",
                         action: edit,
@@ -266,14 +267,16 @@ pub(crate) async fn session_overview(
                         section(
                             title: "Exercises",
                             action: Some(edit),
-                            note("Tap a box to fill in that set.")
+                            if unfinished {
+                                note("Tap a box to fill in that set.")
+                            }
                         )
                     }
                     for exercise in log.exercises {
                         exercise_boxes(
                             session: id,
                             exercise: exercise,
-                            unfinished: unfinished,
+                            editable: editable,
                             sheet: sheet.clone(),
                             refresh: refresh.clone(),
                         )
@@ -305,9 +308,115 @@ pub(crate) async fn session_overview(
                             )
                         </form>
                     }
+                    link_list(
+                        link_row(
+                            label: "Delete Session",
+                            href: href!(delete::delete_session_page, session_id: id.get()).resolve(cx),
+                        )
+                    )
                 }
             )
     })
+}
+
+#[component]
+async fn finished_editor(
+    cx: &Cx,
+    log: Log,
+    sheet: SetSheet,
+    refresh: Signal<i64>,
+) -> Result<impl View> {
+    let id = log.session.id;
+    let count = log.exercises.len();
+    let times = match log.session.status {
+        Status::Finished { started, ended } => Some(local_time::span(started, ended)),
+        Status::NotStarted | Status::InProgress { .. } => None,
+    };
+    let filled_in: Vec<(String, String, String)> = log
+        .exercises
+        .iter()
+        .flat_map(|exercise| {
+            exercise.sets.iter().enumerate().filter_map(|(index, set)| {
+                let logged = set.logged?;
+                Some((
+                    sets::set_title(exercise, index),
+                    sets::set_href(cx, id, set.id),
+                    logged_value(&log, logged),
+                ))
+            })
+        })
+        .collect();
+    Ok(view! {
+        link_list(
+            link_row(
+                label: "Times",
+                href: href!(times::times_page, session_id: id.get()).resolve(cx),
+                value: times,
+            )
+        )
+        section(
+            title: "Exercises",
+            action: Some(SectionAction {
+                label: "Done".to_owned(),
+                href: session_href(cx, id),
+            }),
+            if count > 0 {
+                link_list(
+                    for (index, exercise) in log.exercises.iter().enumerate() {
+                        edit_row(
+                            id: session_exercise_id::row_id(exercise.id),
+                            place: Place::of(index, count),
+                            remove: session_exercise_id::remove_href(cx, id, exercise.id),
+                            shift: session_exercise_id::shift_href(cx, id, exercise.id),
+                            detail: vec![sets_summary(exercise)],
+                            label: exercise.name.clone(),
+                        )
+                    }
+                )
+            }
+            note("Changes save as you go. Tap a box to change that set.")
+        )
+        for exercise in log.exercises.clone() {
+            exercise_boxes(
+                session: id,
+                exercise: exercise,
+                editable: true,
+                sheet: sheet.clone(),
+                refresh: refresh.clone(),
+            )
+        }
+        link_list(
+            link_row(
+                label: "Add exercise",
+                href: href!(exercises::new::add_exercise_page, session_id: id.get()).resolve(cx),
+                kind: LinkRowKind::Add,
+            )
+        )
+        if !filled_in.is_empty() {
+            section(
+                title: "When each set was done",
+                link_list(
+                    for (label, href, value) in filled_in {
+                        link_row(label: label, href: href, value: Some(value))
+                    }
+                )
+            )
+        }
+    })
+}
+
+fn logged_value(log: &Log, logged: domain::model::LocalDateTime) -> String {
+    let same_day = match log.session.status {
+        Status::InProgress { started } | Status::Finished { started, .. } => {
+            session::day(started) == session::day(logged)
+        }
+        Status::NotStarted => false,
+    };
+    if same_day {
+        session::time_of_day(logged)
+    } else {
+        format!("{} {}", session::day(logged), session::time_of_day(logged))
+    }
 }
 
 #[component]
@@ -315,7 +424,7 @@ async fn exercise_boxes(
     cx: &Cx,
     session: SessionId,
     exercise: SessionExercise,
-    unfinished: bool,
+    editable: bool,
     sheet: SetSheet,
     refresh: Signal<i64>,
 ) -> Result<impl View> {
@@ -334,7 +443,7 @@ async fn exercise_boxes(
         field,
         fresh,
     } = sheet;
-    let swap = unfinished.then(|| SectionAction {
+    let swap = editable.then(|| SectionAction {
         label: "Swap".to_owned(),
         href: session_exercise_id::swap::swap_href(cx, session, exercise.id),
     });
@@ -359,7 +468,7 @@ async fn exercise_boxes(
                         extra: done.is_extra,
                         attrs: attributes! {
                             aria-label=(box_label(place, &done))
-                            disabled=(!unfinished)
+                            disabled=(!editable)
                             @click=$(|_e: Event| {
                                 set.set(draft.set);
                                 exercise_name.set(draft.exercise.clone());
@@ -378,7 +487,7 @@ async fn exercise_boxes(
                         },
                     )
                 }
-                if unfinished {
+                if editable {
                     add_set_box(attrs: attributes! {
                         type="button"
                         aria-label=(add_label)
@@ -506,9 +615,10 @@ fn status_line(summary: &Summary, cx: &Cx) -> String {
         Status::InProgress { started } => {
             format!("Started {} · {sets}", session::time_of_day(started))
         }
-        Status::Finished { .. } => format!(
-            "Finished {} · {} sets",
+        Status::Finished { started, ended } => format!(
+            "Finished {} · {} · {} sets",
             local_time::progress(summary, local_now(cx)),
+            session::elapsed(started, ended),
             summary.filled_in,
         ),
     }
@@ -581,6 +691,34 @@ fn draft_of(log: &Log, set: SetId) -> Option<SetDraft> {
             .find(|(_, found)| found.id == set)?;
         Some(draft(exercise, index, found))
     })
+}
+
+pub(crate) fn is_finished(log: &Log) -> bool {
+    matches!(log.session.status, Status::Finished { .. })
+}
+
+pub(crate) fn tab(log: &Log) -> Tab {
+    if is_finished(log) {
+        Tab::Sessions
+    } else {
+        Tab::Today
+    }
+}
+
+pub(crate) fn after_change_href(cx: &Cx, log: &Log) -> String {
+    if is_finished(log) {
+        editing_href(cx, log.session.id)
+    } else {
+        session_href(cx, log.session.id)
+    }
+}
+
+pub(crate) async fn requested_finished_log(cx: &Cx) -> Result<Log> {
+    let log = requested_log(cx).await?;
+    if !is_finished(&log) {
+        return Err(not_found().into());
+    }
+    Ok(log)
 }
 
 pub(crate) fn session_href(cx: &Cx, id: SessionId) -> String {

@@ -31,11 +31,19 @@ pub(crate) fn progress(summary: &Summary, now: LocalDateTime) -> String {
                 sets_done(summary)
             )
         }
-        Status::Finished { started, ended } => format!(
-            "{} · {}–{}",
-            session::day(started),
-            session::time_of_day(started),
-            session::time_of_day(ended),
-        ),
+        Status::Finished { started, ended } => span(started, ended),
     }
+}
+
+pub(crate) fn span(started: LocalDateTime, ended: LocalDateTime) -> String {
+    let end = if session::day(started) == session::day(ended) {
+        session::time_of_day(ended)
+    } else {
+        format!("{} {}", session::day(ended), session::time_of_day(ended))
+    };
+    format!(
+        "{} · {}–{end}",
+        session::day(started),
+        session::time_of_day(started),
+    )
 }
