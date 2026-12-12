@@ -118,6 +118,17 @@ async fn add_set(client: &TestClient<'_>, session_exercise: i64) -> TestResponse
     client.post_json("/rpc/add-set", &body, &[]).await
 }
 
+fn same_as_last_none() -> String {
+    format!(
+        r#"{{"t":"Record","v":{{"text":"","load":{},"reps":{},"rpe":{},"partial_reps":{},"mini_sets":{}}}}}"#,
+        int(0),
+        int(-1),
+        int(0),
+        int(-1),
+        ints(&[]),
+    )
+}
+
 pub(crate) fn signal(id: u8, value: &str) -> String {
     format!(r#"{{"t":"Signal","id":"{id:032x}","v":{value}}}"#)
 }
@@ -143,6 +154,8 @@ pub(crate) async fn overview(client: &TestClient<'_>, session: SessionId) -> Tes
         ("edited", "false".to_owned()),
         ("suggestion", r#""""#.to_owned()),
         ("suggested_load", int(0)),
+        ("best", r#""""#.to_owned()),
+        ("same_as_last", same_as_last_none()),
         ("field", int(0)),
         ("fresh", "true".to_owned()),
     ];

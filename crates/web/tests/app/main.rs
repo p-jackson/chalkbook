@@ -6,6 +6,7 @@
 mod account;
 mod admin;
 mod exercises;
+mod history;
 mod icons;
 mod login;
 mod login_limit;

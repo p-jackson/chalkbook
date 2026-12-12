@@ -75,6 +75,7 @@ test("a Backoff's suggested Load fills the Load, and follows its reference", asy
   await type(page, ["1", "4", "0"]);
   await expect(sheet(page).getByText("e1RM ≈172")).toBeHidden();
   await save(page).click();
+  await expect(box(page, "Squat", "Set 1: 140 kg × 3 @9")).toContainText("≈161");
   await box(page, "Squat", "Set 3, Backoff: empty").click();
   await expect(sheet(page).getByRole("button", { name: "Suggested 136.25 kg (85% of ≈161) · Use" })).toBeVisible();
 
@@ -83,6 +84,7 @@ test("a Backoff's suggested Load fills the Load, and follows its reference", asy
   await value(page, "RPE").click();
   await rpe(page, "9").click();
   await save(page).click();
+  await expect(box(page, "Squat", "Set 1: 140 kg × 3")).toBeVisible();
   await box(page, "Squat", "Set 3, Backoff: empty").click();
   await expect(sheet(page).getByRole("button", { name: /^Suggested/ })).toBeHidden();
 });

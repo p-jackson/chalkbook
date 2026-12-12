@@ -17,6 +17,9 @@ use sqlx::{
 pub mod exercises;
 /// The liveness check behind `/healthz`.
 pub mod health;
+/// History: Last Time and the Sets Best is worked out from. Only finished
+/// Sessions feed them, and deleted ones never do.
+pub mod history;
 /// Invites: single-use codes the admin mints, needed to sign up. They belong to
 /// no user, so nothing here takes a `UserId`. Only a code's SHA-256 is stored.
 pub mod invites;

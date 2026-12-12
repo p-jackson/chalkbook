@@ -92,6 +92,11 @@ pub struct SetSheet {
     pub suggestion: Signal<String>,
     /// The suggested Load in grams. 0 is none.
     pub suggested_load: Signal<i64>,
+    /// The Exercise's Best as text, such as `105 × 5+ · ≈e1RM 128`, or empty
+    /// if it has none.
+    pub best: Signal<String>,
+    /// What Same as last fills the draft with.
+    pub same_as_last: Signal<SameAsLast>,
     /// The [`field`] being entered.
     pub field: Signal<i64>,
     /// Whether the next digit replaces the field's value instead of adding to
@@ -120,6 +125,34 @@ pub struct SetDraft {
     pub estimate: String,
     pub suggestion: String,
     pub suggested_load: i64,
+    pub best: String,
+    pub same_as_last: SameAsLast,
+}
+
+/// The Set of Last Time at the same position as a [`SetSheet`]'s, which Same
+/// as last fills its draft from: what was done as text, such as `100×5 @8`,
+/// and as the sheet holds it. An empty `text` means there's none.
+#[record]
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SameAsLast {
+    pub text: String,
+    pub load: i64,
+    pub reps: i64,
+    pub rpe: i64,
+    pub partial_reps: i64,
+    pub mini_sets: Vec<i64>,
+}
+
+impl SameAsLast {
+    /// Nothing to fill from.
+    pub const NONE: Self = Self {
+        text: String::new(),
+        load: 0,
+        reps: -1,
+        rpe: 0,
+        partial_reps: -1,
+        mini_sets: Vec::new(),
+    };
 }
 
 /// What saving a [`SetSheet`] tells the page.
@@ -156,6 +189,8 @@ impl SetSheet {
             edited: signal(cx, || false),
             suggestion: signal(cx, String::new),
             suggested_load: signal(cx, || 0i64),
+            best: signal(cx, String::new),
+            same_as_last: signal(cx, || SameAsLast::NONE),
             field: signal(cx, || field::LOAD),
             fresh: signal(cx, || true),
         }
@@ -183,10 +218,16 @@ const PLAIN_KEY: StaticClass = class!("bg-foreground/5 active:bg-foreground/15")
 
 const FUNCTION_KEY: StaticClass = class!("bg-foreground/10 text-base active:bg-foreground/20");
 
+const CHIP: StaticClass = class!(
+    "rounded-full border px-3 py-1.5 text-sm font-medium text-foreground outline-none",
+    "focus-visible:ring-2 focus-visible:ring-ring",
+);
+
 /// The bottom sheet for entering one Set, from Prototype: logging a Session on
 /// iPhone (#11), variant C. Its header has the exercise and set number and a
-/// drop-down of Set Types. Below are the target, the saved Set's e1RM, a
-/// Backoff Set's suggested Load as a chip that fills the Load, and the fields
+/// drop-down of Set Types. Below are the target, the saved Set's e1RM, the
+/// Exercise's Best, then as chips a Backoff Set's suggested Load, which fills
+/// the Load, and Same as last, which fills the whole draft. Then the fields
 /// its Set Type has: Load, reps and RPE; a Myo-rep Set's Mini-sets; or a To
 /// Failure Set's Partial Reps in place of an RPE. Below them is a keypad
 /// (digits, ⌫, ± one Load Step or one rep, Next, or Add mini-set) or, for
@@ -269,7 +310,7 @@ pub async fn set_sheet(
                     "e1RM " <span class="font-medium text-foreground tabular-nums">$(estimate.get())</span>
                 </p>
             </div>
-            suggestion_chip(sheet: sheet.clone())
+            best_and_chips(sheet: sheet.clone())
             draft_fields(sheet: sheet.clone())
             keypad(sheet: sheet.clone(), max_mini_sets: max_mini_sets)
             <div role="group" aria-label="RPE" :hidden=$(field.get() != 2i64) class="grid grid-cols-3 gap-1.5">
@@ -296,6 +337,29 @@ pub async fn set_sheet(
 }
 
 #[component]
+async fn best_and_chips(cx: &Cx, sheet: SetSheet) -> Result<impl View> {
+    let SetSheet {
+        suggested_load,
+        best,
+        same_as_last,
+        ..
+    } = sheet.clone();
+    Ok(view! {
+        <p :hidden=$(best.get().is_empty()) class="text-sm text-muted-foreground">
+            "Best " <span class="font-medium text-foreground tabular-nums">$(best.get())</span>
+        </p>
+        <div
+            :hidden=$(if suggested_load.get() == 0i64 { same_as_last.read().text.is_empty() } else { false })
+            class="flex flex-wrap gap-2"
+        >
+            suggestion_chip(sheet: sheet.clone())
+            same_as_last_chip(sheet: sheet)
+        </div>
+    }
+    .boxed())
+}
+
+#[component]
 async fn suggestion_chip(cx: &Cx, sheet: SetSheet) -> Result<impl View> {
     let SetSheet {
         load,
@@ -311,11 +375,7 @@ async fn suggestion_chip(cx: &Cx, sheet: SetSheet) -> Result<impl View> {
         <button
             type="button"
             :hidden=$(suggested_load.get() == 0i64)
-            class=(class!(
-                "self-start rounded-full border border-primary/40 bg-primary/8 px-3 py-1.5",
-                "text-sm font-medium text-foreground outline-none active:bg-primary/15",
-                "focus-visible:ring-2 focus-visible:ring-ring",
-            ))
+            class=(class!(CHIP, "border-primary/40 bg-primary/8 active:bg-primary/15"))
             @click=$(|_e: Event| {
                 let suggested = suggested_load.get();
                 load.set(suggested);
@@ -326,6 +386,47 @@ async fn suggestion_chip(cx: &Cx, sheet: SetSheet) -> Result<impl View> {
             })
         >
             $(suggestion.get()) " · Use"
+        </button>
+    }
+    .boxed())
+}
+
+#[component]
+async fn same_as_last_chip(cx: &Cx, sheet: SetSheet) -> Result<impl View> {
+    let SetSheet {
+        load,
+        load_decimals,
+        reps,
+        rpe,
+        partial_reps,
+        mini_sets,
+        mini_set,
+        edited,
+        same_as_last,
+        field,
+        fresh,
+        ..
+    } = sheet;
+    Ok(view! {
+        <button
+            type="button"
+            :hidden=$(same_as_last.read().text.is_empty())
+            class=(class!(CHIP, "border-border bg-background active:bg-foreground/5"))
+            @click=$(|_e: Event| {
+                let last = same_as_last.get();
+                load.set(last.load);
+                load_decimals.set(if last.load % 1000i64 == 0i64 { -1i64 } else if last.load % 100i64 == 0i64 { 1i64 } else { 2i64 });
+                reps.set(last.reps);
+                rpe.set(last.rpe);
+                partial_reps.set(last.partial_reps);
+                mini_set.set(-1i64);
+                mini_sets.set(last.mini_sets);
+                edited.set(true);
+                field.set(0i64);
+                fresh.set(true);
+            })
+        >
+            "Same as last · " $(same_as_last.read().text.to_owned())
         </button>
     }
     .boxed())
@@ -841,6 +942,8 @@ struct ExampleDraft {
     estimate: &'static str,
     suggestion: &'static str,
     suggested_load: i64,
+    best: &'static str,
+    same_as_last: SameAsLast,
     field: i64,
 }
 
@@ -857,6 +960,8 @@ fn example_sheet(cx: &Cx, draft: ExampleDraft) -> SetSheet {
         estimate,
         suggestion,
         suggested_load,
+        best,
+        same_as_last,
         field,
     } = draft;
     SetSheet {
@@ -879,6 +984,8 @@ fn example_sheet(cx: &Cx, draft: ExampleDraft) -> SetSheet {
         edited: signal(cx, || false),
         suggestion: signal(cx, move || suggestion.to_owned()),
         suggested_load: signal(cx, move || suggested_load),
+        best: signal(cx, move || best.to_owned()),
+        same_as_last: signal(cx, move || same_as_last),
         field: signal(cx, move || field),
         fresh: signal(cx, || true),
     }
@@ -896,6 +1003,8 @@ const EMPTY: ExampleDraft = ExampleDraft {
     estimate: "",
     suggestion: "",
     suggested_load: 0,
+    best: "",
+    same_as_last: SameAsLast::NONE,
     field: field::LOAD,
 };
 
@@ -939,6 +1048,27 @@ pub(crate) const EXAMPLES: &[Example] = &[
                     target: "4–6 @8 · 85%",
                     suggestion: "Suggested 146.25 kg (85% of ≈172)",
                     suggested_load: 146_250,
+                    ..EMPTY
+                },
+            )
+        },
+    },
+    Example {
+        component: "set-sheet",
+        name: "same-as-last",
+        render: |cx| {
+            example(
+                cx,
+                ExampleDraft {
+                    target: "3–5 @8",
+                    best: "105 × 3+ · ≈e1RM 128",
+                    same_as_last: SameAsLast {
+                        text: "102.5×5 @8.5".to_owned(),
+                        load: 102_500,
+                        reps: 5,
+                        rpe: 85,
+                        ..SameAsLast::NONE
+                    },
                     ..EMPTY
                 },
             )
