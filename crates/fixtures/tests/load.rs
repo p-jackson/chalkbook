@@ -8,6 +8,7 @@ use domain::{
     invite::InviteCode,
     model::{LocalDateTime, SessionId, SetType, WorkoutId},
     session::{self, Status},
+    workout::NextUp,
 };
 use fixtures::{
     ALL, Error, ExerciseState, Fixture, NOW, PASSWORD, PASSWORD_HASH, SessionState,
@@ -412,4 +413,43 @@ async fn the_logging_with_history_fixture_has_last_time_through_the_plan() {
         .unwrap()
         .unwrap();
     assert_eq!(lat_pulldown.sets[0].done.mini_sets, [5, 4, 4]);
+}
+
+#[tokio::test]
+async fn the_next_up_fixture_follows_powerlifting_day_1_and_the_ad_hoc_one_doesnt() {
+    let (_dir, pool) = database().await;
+
+    let next = load_named(&pool, "next-up").await;
+    let after = (fixtures::find("after-ad-hoc").unwrap().build)(NOW, "bob")
+        .load(&pool)
+        .await
+        .unwrap();
+
+    let last = SessionId::new(next.sessions["last"]);
+    let log = db::sessions::log(&pool, next.user_id(), last)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(log.session.name, "Powerlifting Day 1");
+    let sets: Vec<(usize, usize)> = log
+        .exercises
+        .iter()
+        .map(|exercise| {
+            let extra = exercise.sets.iter().filter(|set| set.is_extra).count();
+            (exercise.sets.len(), extra)
+        })
+        .collect();
+    assert_eq!(sets, [(5, 0), (3, 0), (1, 0)]);
+    let day_2 = WorkoutId::new(next.workouts["Powerlifting Day 2"]);
+    assert_eq!(
+        db::workouts::next_up(&pool, next.user_id()).await.unwrap(),
+        NextUp::Workout {
+            id: day_2,
+            after: "Powerlifting Day 1".to_owned()
+        }
+    );
+    assert_eq!(
+        db::workouts::next_up(&pool, after.user_id()).await.unwrap(),
+        NextUp::AfterAdHoc
+    );
 }

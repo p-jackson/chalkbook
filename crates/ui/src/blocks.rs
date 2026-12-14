@@ -8,6 +8,8 @@ pub mod empty_state;
 pub mod history_lines;
 /// A list of rows, most often links, such as a user's Exercises.
 pub mod link_list;
+/// The Workout Today suggests beginning, with its plan.
+pub mod next_up;
 /// A grid of buttons where one is the current choice.
 pub mod option_grid;
 /// A labelled password input with a Show/Hide toggle.
@@ -36,6 +38,7 @@ pub(crate) fn examples() -> impl Iterator<Item = &'static Example> {
         .chain(link_list::EXAMPLES)
         .chain(choice_row::EXAMPLES)
         .chain(edit_row::EXAMPLES)
+        .chain(next_up::EXAMPLES)
         .chain(option_grid::EXAMPLES)
         .chain(stepper::EXAMPLES)
         .chain(search_form::EXAMPLES)

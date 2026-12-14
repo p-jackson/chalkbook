@@ -2,7 +2,7 @@ use std::collections::HashMap;
 
 use domain::{
     model::{Kg, LocalDateTime, Rpe, SessionExerciseId, SessionId, SetId, SetType, UserId},
-    session::{self, Done, Set},
+    session::{self, Done, PlannedBox, Set},
 };
 use sqlx::SqliteConnection;
 
@@ -119,6 +119,38 @@ pub(crate) async fn of_session(
         sets.entry(session_exercise).or_default().push(set);
     }
     Ok(sets)
+}
+
+pub(crate) async fn insert_empty(
+    tx: &mut WriteTx,
+    user: i64,
+    session_exercise: i64,
+    position: i64,
+    planned: PlannedBox,
+) -> Result<SetId, Error> {
+    let targets = Columns::from(planned.targets);
+    let id = sqlx::query_scalar!(
+        r#"INSERT INTO sets (
+            user_id, session_exercise_id, position, set_type, is_extra, target_reps_min,
+            target_reps_max, target_rpe_x10, target_backoff_pct, target_mini_reps,
+            target_mini_count
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        RETURNING id AS "id!: i64""#,
+        user,
+        session_exercise,
+        position,
+        targets.set_type,
+        planned.is_extra,
+        targets.reps_min,
+        targets.reps_max,
+        targets.rpe_x10,
+        targets.backoff_pct,
+        targets.mini_reps,
+        targets.mini_count,
+    )
+    .fetch_one(tx.conn())
+    .await?;
+    Ok(SetId::new(id))
 }
 
 /// Adds an empty Set to the end of a Session Exercise, with the Set Type and

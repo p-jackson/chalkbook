@@ -4,6 +4,8 @@ use domain::{
     session::{AD_HOC_NAME, Set},
 };
 
+use sqlx::SqliteConnection;
+
 use crate::{Error, Pool, sets::Row};
 
 struct Matched {
@@ -101,6 +103,34 @@ pub async fn last_time(
             .unwrap_or_else(|| AD_HOC_NAME.to_owned()),
         sets: sets_of(rows)?,
     }))
+}
+
+pub(crate) async fn filled_in_last_time(
+    conn: &mut SqliteConnection,
+    user: i64,
+    planned_exercise: i64,
+) -> Result<usize, Error> {
+    let filled_in = sqlx::query_scalar!(
+        r#"SELECT count(*) AS "filled_in!: i64" FROM sets
+        WHERE user_id = ?1 AND reps IS NOT NULL AND session_exercise_id = (
+            SELECT se.id FROM session_exercises AS se
+            JOIN sessions ON sessions.id = se.session_id AND sessions.user_id = se.user_id
+            WHERE se.user_id = ?1 AND se.planned_exercise_id = ?2
+                AND sessions.ended_local IS NOT NULL AND sessions.deleted_at IS NULL
+                AND EXISTS (
+                    SELECT 1 FROM sets
+                    WHERE sets.session_exercise_id = se.id AND sets.user_id = se.user_id
+                        AND sets.reps IS NOT NULL
+                )
+            ORDER BY sessions.ended_local DESC, sessions.id DESC, se.position DESC
+            LIMIT 1
+        )"#,
+        user,
+        planned_exercise,
+    )
+    .fetch_one(conn)
+    .await?;
+    Ok(usize::try_from(filled_in).unwrap_or(0))
 }
 
 /// The finished Sets of one of the user's Exercises that

@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE workouts SET next_workout_id = NULL\n        WHERE user_id = ?1 AND next_workout_id = ?2 AND id <> ?2",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": []
+  },
+  "hash": "e10e97fc7c0d372eb2ecc2e35ed303b68ece2fb9251f28c52d3c36d8e350e89b"
+}

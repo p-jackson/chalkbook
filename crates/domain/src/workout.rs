@@ -11,6 +11,8 @@ pub struct Workout {
     pub name: String,
     /// The Workout that usually follows it, which may be itself.
     pub next: Option<NextWorkout>,
+    /// An archived Workout can't be begun or be another's next.
+    pub archived: bool,
 }
 
 /// The Workout another one points to.
@@ -18,6 +20,21 @@ pub struct Workout {
 pub struct NextWorkout {
     pub id: WorkoutId,
     pub name: String,
+}
+
+/// What Today suggests beginning: the next of the Workout behind the most
+/// recently finished Session. It never looks back past that Session.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum NextUp {
+    /// There's no finished Session, or its Workout has no next.
+    Nothing,
+    /// The most recently finished Session was ad hoc.
+    AfterAdHoc,
+    Workout {
+        id: WorkoutId,
+        /// The name of the Workout it follows.
+        after: String,
+    },
 }
 
 /// A Workout with everything it prescribes.

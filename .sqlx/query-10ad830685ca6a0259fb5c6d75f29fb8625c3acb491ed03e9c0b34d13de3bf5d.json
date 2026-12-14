@@ -1,0 +1,38 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT behind.name AS \"after?\", following.id AS \"next_id?\"\n        FROM sessions\n        LEFT JOIN workouts AS behind\n            ON behind.id = sessions.workout_id AND behind.user_id = sessions.user_id\n        LEFT JOIN workouts AS following\n            ON following.id = behind.next_workout_id AND following.user_id = behind.user_id\n            AND following.archived_at IS NULL\n        WHERE sessions.user_id = ? AND sessions.ended_local IS NOT NULL\n            AND sessions.deleted_at IS NULL\n        ORDER BY sessions.ended_local DESC, sessions.id DESC\n        LIMIT 1",
+  "describe": {
+    "columns": [
+      {
+        "name": "after?",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "workouts",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "name": "next_id?",
+        "ordinal": 1,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "workouts",
+            "name": "id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      true,
+      false
+    ]
+  },
+  "hash": "10ad830685ca6a0259fb5c6d75f29fb8625c3acb491ed03e9c0b34d13de3bf5d"
+}

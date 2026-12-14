@@ -684,6 +684,7 @@ async fn every_page_and_write(
         format!("{day_1}/name"),
         format!("{day_1}/next"),
         format!("{day_1}/delete"),
+        format!("{day_1}/archive"),
         format!("{day_1}/exercises/new"),
         squat.clone(),
         format!("{squat}/swap"),
@@ -697,6 +698,9 @@ async fn every_page_and_write(
         ),
         (format!("{day_1}/next"), vec![("next", String::new())]),
         (format!("{day_1}/delete"), vec![]),
+        (format!("{day_1}/archive"), vec![]),
+        (format!("{day_1}/unarchive"), vec![]),
+        (format!("{day_1}/begin"), vec![]),
         (
             format!("{day_1}/exercises/new"),
             vec![("exercise", dip.clone())],

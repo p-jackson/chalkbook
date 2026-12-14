@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE workouts SET archived_at = coalesce(archived_at, ?) WHERE user_id = ? AND id = ?",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": []
+  },
+  "hash": "293ee9c85afa555bbc30ecfee9e7d123c89de6506dd951270300dceaef3d13f8"
+}

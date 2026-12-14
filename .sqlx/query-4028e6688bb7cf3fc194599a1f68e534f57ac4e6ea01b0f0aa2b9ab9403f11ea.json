@@ -1,0 +1,21 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT EXISTS (\n            SELECT 1 FROM sessions WHERE user_id = ? AND workout_id = ?\n        ) AS \"followed!: bool\"",
+  "describe": {
+    "columns": [
+      {
+        "name": "followed!: bool",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "4028e6688bb7cf3fc194599a1f68e534f57ac4e6ea01b0f0aa2b9ab9403f11ea"
+}

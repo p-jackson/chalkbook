@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO sets (\n            user_id, session_exercise_id, position, set_type, is_extra, target_reps_min,\n            target_reps_max, target_rpe_x10, target_backoff_pct, target_mini_reps,\n            target_mini_count\n        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)\n        RETURNING id AS \"id!: i64\"",
+  "describe": {
+    "columns": [
+      {
+        "name": "id!: i64",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "sets",
+            "name": "id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 11
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "4e746061235608f1600b2e8dd558ef15aaed9fcd686f149418c0502e528acdcf"
+}

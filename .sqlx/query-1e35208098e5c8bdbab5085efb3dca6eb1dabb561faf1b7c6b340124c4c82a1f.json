@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT id AS \"id!: i64\" FROM sessions\n                WHERE user_id = ? AND ended_local IS NULL AND deleted_at IS NULL",
+  "query": "INSERT INTO sessions (user_id, workout_id, created_at)\n        SELECT user_id, id, ? FROM workouts\n        WHERE user_id = ? AND id = ? AND archived_at IS NULL\n        RETURNING id AS \"id!: i64\"",
   "describe": {
     "columns": [
       {
@@ -16,11 +16,11 @@
       }
     ],
     "parameters": {
-      "Right": 1
+      "Right": 3
     },
     "nullable": [
-      false
+      null
     ]
   },
-  "hash": "bcb78033b7acae943fdd5aa0e1b83393cd1462364031ea93ac3434394c058c99"
+  "hash": "1e35208098e5c8bdbab5085efb3dca6eb1dabb561faf1b7c6b340124c4c82a1f"
 }

@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT workouts.id AS \"id!\", workouts.name,\n            following.id AS \"next_id?\", following.name AS \"next_name?\"\n        FROM workouts\n        LEFT JOIN workouts AS following\n            ON following.id = workouts.next_workout_id AND following.user_id = workouts.user_id\n        WHERE workouts.user_id = ? AND workouts.id = ?",
+  "query": "SELECT workouts.id AS \"id!\", workouts.name,\n            following.id AS \"next_id?\", following.name AS \"next_name?\",\n            workouts.archived_at IS NOT NULL AS \"archived!: bool\"\n        FROM workouts\n        LEFT JOIN workouts AS following\n            ON following.id = workouts.next_workout_id AND following.user_id = workouts.user_id\n        WHERE workouts.user_id = ? AND workouts.archived_at IS NOT NULL\n        ORDER BY workouts.name COLLATE NOCASE",
   "describe": {
     "columns": [
       {
@@ -46,17 +46,24 @@
             "name": "name"
           }
         }
+      },
+      {
+        "name": "archived!: bool",
+        "ordinal": 4,
+        "type_info": "Integer",
+        "origin": "Expression"
       }
     ],
     "parameters": {
-      "Right": 2
+      "Right": 1
     },
     "nullable": [
       false,
       false,
       false,
-      true
+      true,
+      false
     ]
   },
-  "hash": "88a79ec14562aa234b4ddc2e0ef9501c9a22a240f5655944f3cc7776e76d5df3"
+  "hash": "1523176df78a4b5642299b177bec15eea73a5c287a2701cbaee6c85404961b25"
 }

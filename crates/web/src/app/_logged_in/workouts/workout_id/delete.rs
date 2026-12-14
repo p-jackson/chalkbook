@@ -1,3 +1,4 @@
+use domain::{model::UserId, workout::Workout};
 use topcoat::{
     Result,
     context::Cx,
@@ -13,6 +14,8 @@ use ui::{
     shell::Tab,
 };
 
+use db::workouts::Deleted;
+
 use super::{super::workouts_page, parent, requested_plan, workout_id};
 use crate::{auth::require_user, pool, shell::shell};
 
@@ -20,18 +23,10 @@ use crate::{auth::require_user, pool, shell::shell};
 pub(crate) async fn delete_workout_page(cx: &Cx) -> Result<impl View> {
     let user = require_user(cx).await?;
     let workout = requested_plan(cx).await?.workout;
-    let pointing_here: Vec<String> = db::workouts::active(pool(cx), user)
-        .await?
-        .into_iter()
-        .filter(|other| {
-            other.id != workout.id
-                && other
-                    .next
-                    .as_ref()
-                    .is_some_and(|next| next.id == workout.id)
-        })
-        .map(|other| format!("\u{201c}{}\u{201d}", other.name))
-        .collect();
+    if db::workouts::followed(pool(cx), user, workout.id).await? {
+        return Err(see_other(archive_href(cx, &workout)).into());
+    }
+    let pointing_here = pointing_at(cx, user, &workout).await?;
     Ok(view! {
         shell(
             title: "Delete Workout?",
@@ -68,8 +63,28 @@ async fn delete_workout(cx: &Cx) -> Result<SeeOther> {
     let mut tx = db::write_tx(pool(cx)).await?;
     let deleted = db::workouts::delete(&mut tx, user, workout.id).await?;
     tx.commit().await?;
-    if !deleted {
-        return Err(not_found().into());
+    match deleted {
+        Deleted::Deleted => Ok(see_other(href!(workouts_page).resolve(cx))),
+        Deleted::Followed => Ok(see_other(archive_href(cx, &workout))),
+        Deleted::NotFound => Err(not_found().into()),
     }
-    Ok(see_other(href!(workouts_page).resolve(cx)))
+}
+
+fn archive_href(cx: &Cx, workout: &Workout) -> String {
+    href!(super::archive::archive_workout_page, workout_id: workout.id.get()).resolve(cx)
+}
+
+pub(super) async fn pointing_at(cx: &Cx, user: UserId, workout: &Workout) -> Result<Vec<String>> {
+    Ok(db::workouts::active(pool(cx), user)
+        .await?
+        .into_iter()
+        .filter(|other| {
+            other.id != workout.id
+                && other
+                    .next
+                    .as_ref()
+                    .is_some_and(|next| next.id == workout.id)
+        })
+        .map(|other| format!("\u{201c}{}\u{201d}", other.name))
+        .collect())
 }

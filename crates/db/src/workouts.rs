@@ -1,6 +1,6 @@
 use domain::{
-    model::{ExerciseId, PlannedExerciseId, UserId, WorkoutId},
-    workout::{NextWorkout, Plan, PlannedExercise, Workout, WorkoutName},
+    model::{ExerciseId, Instant, PlannedExerciseId, UserId, WorkoutId},
+    workout::{NextUp, NextWorkout, Plan, PlannedExercise, Workout, WorkoutName},
 };
 
 use crate::{Error, Pool, WriteTx, planned_sets};
@@ -10,6 +10,7 @@ struct Row {
     name: String,
     next_id: Option<i64>,
     next_name: Option<String>,
+    archived: bool,
 }
 
 impl From<Row> for Workout {
@@ -24,6 +25,7 @@ impl From<Row> for Workout {
                     id: WorkoutId::new(id),
                     name,
                 }),
+            archived: row.archived,
         }
     }
 }
@@ -34,7 +36,8 @@ pub async fn active(pool: &Pool, user: UserId) -> Result<Vec<Workout>, Error> {
     let rows = sqlx::query_as!(
         Row,
         r#"SELECT workouts.id AS "id!", workouts.name,
-            following.id AS "next_id?", following.name AS "next_name?"
+            following.id AS "next_id?", following.name AS "next_name?",
+            workouts.archived_at IS NOT NULL AS "archived!: bool"
         FROM workouts
         LEFT JOIN workouts AS following
             ON following.id = workouts.next_workout_id AND following.user_id = workouts.user_id
@@ -47,6 +50,74 @@ pub async fn active(pool: &Pool, user: UserId) -> Result<Vec<Workout>, Error> {
     Ok(rows.into_iter().map(Workout::from).collect())
 }
 
+/// The user's archived Workouts, by name.
+pub async fn archived(pool: &Pool, user: UserId) -> Result<Vec<Workout>, Error> {
+    let user = user.get();
+    let rows = sqlx::query_as!(
+        Row,
+        r#"SELECT workouts.id AS "id!", workouts.name,
+            following.id AS "next_id?", following.name AS "next_name?",
+            workouts.archived_at IS NOT NULL AS "archived!: bool"
+        FROM workouts
+        LEFT JOIN workouts AS following
+            ON following.id = workouts.next_workout_id AND following.user_id = workouts.user_id
+        WHERE workouts.user_id = ? AND workouts.archived_at IS NOT NULL
+        ORDER BY workouts.name COLLATE NOCASE"#,
+        user,
+    )
+    .fetch_all(pool)
+    .await?;
+    Ok(rows.into_iter().map(Workout::from).collect())
+}
+
+/// Whether any of the user's Sessions followed the Workout, counting deleted
+/// ones until they're purged. Such a Workout is archived, never deleted.
+pub async fn followed(pool: &Pool, user: UserId, workout: WorkoutId) -> Result<bool, Error> {
+    let (user, workout) = (user.get(), workout.get());
+    sqlx::query_scalar!(
+        r#"SELECT EXISTS (
+            SELECT 1 FROM sessions WHERE user_id = ? AND workout_id = ?
+        ) AS "followed!: bool""#,
+        user,
+        workout,
+    )
+    .fetch_one(pool)
+    .await
+}
+
+/// What Today suggests beginning, from the most recently finished Session that
+/// isn't deleted. An archived next is never suggested.
+pub async fn next_up(pool: &Pool, user: UserId) -> Result<NextUp, Error> {
+    let user = user.get();
+    let Some(last) = sqlx::query!(
+        r#"SELECT behind.name AS "after?", following.id AS "next_id?"
+        FROM sessions
+        LEFT JOIN workouts AS behind
+            ON behind.id = sessions.workout_id AND behind.user_id = sessions.user_id
+        LEFT JOIN workouts AS following
+            ON following.id = behind.next_workout_id AND following.user_id = behind.user_id
+            AND following.archived_at IS NULL
+        WHERE sessions.user_id = ? AND sessions.ended_local IS NOT NULL
+            AND sessions.deleted_at IS NULL
+        ORDER BY sessions.ended_local DESC, sessions.id DESC
+        LIMIT 1"#,
+        user,
+    )
+    .fetch_optional(pool)
+    .await?
+    else {
+        return Ok(NextUp::Nothing);
+    };
+    Ok(match (last.after, last.next_id) {
+        (None, _) => NextUp::AfterAdHoc,
+        (Some(after), Some(id)) => NextUp::Workout {
+            id: WorkoutId::new(id),
+            after,
+        },
+        (Some(_), None) => NextUp::Nothing,
+    })
+}
+
 /// One of the user's Workouts with its Planned Exercises and their Planned Sets.
 pub async fn plan(pool: &Pool, user: UserId, workout: WorkoutId) -> Result<Option<Plan>, Error> {
     let user = user.get();
@@ -55,7 +126,8 @@ pub async fn plan(pool: &Pool, user: UserId, workout: WorkoutId) -> Result<Optio
     let Some(row) = sqlx::query_as!(
         Row,
         r#"SELECT workouts.id AS "id!", workouts.name,
-            following.id AS "next_id?", following.name AS "next_name?"
+            following.id AS "next_id?", following.name AS "next_name?",
+            workouts.archived_at IS NOT NULL AS "archived!: bool"
         FROM workouts
         LEFT JOIN workouts AS following
             ON following.id = workouts.next_workout_id AND following.user_id = workouts.user_id
@@ -196,26 +268,96 @@ pub async fn set_next(
     Ok(updated.rows_affected() == 1)
 }
 
-/// Deletes a Workout and its plan, clearing other Workouts' pointers to it.
-/// Returns whether the user had it.
-pub async fn delete(tx: &mut WriteTx, user: UserId, workout: WorkoutId) -> Result<bool, Error> {
-    let user = user.get();
-    let workout = workout.get();
-    sqlx::query!(
-        "UPDATE workouts SET next_workout_id = NULL WHERE user_id = ? AND next_workout_id = ?",
+/// What [`delete`] did.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Deleted {
+    Deleted,
+    /// A Session followed it, so it can only be [archived](archive). Nothing
+    /// changed.
+    Followed,
+    /// The user has no such Workout.
+    NotFound,
+}
+
+/// Deletes a Workout and its plan, clearing other Workouts' pointers to it,
+/// unless a Session followed it.
+pub async fn delete(tx: &mut WriteTx, user: UserId, workout: WorkoutId) -> Result<Deleted, Error> {
+    let (user, workout) = (user.get(), workout.get());
+    let Some(found) = sqlx::query!(
+        r#"SELECT EXISTS (
+            SELECT 1 FROM sessions WHERE user_id = ?1 AND workout_id = ?2
+        ) AS "followed!: bool"
+        FROM workouts WHERE user_id = ?1 AND id = ?2"#,
         user,
         workout,
     )
-    .execute(tx.conn())
-    .await?;
-    let deleted = sqlx::query!(
+    .fetch_optional(tx.conn())
+    .await?
+    else {
+        return Ok(Deleted::NotFound);
+    };
+    if found.followed {
+        return Ok(Deleted::Followed);
+    }
+    clear_pointers_to(tx, user, workout).await?;
+    sqlx::query!(
         "DELETE FROM workouts WHERE user_id = ? AND id = ?",
         user,
         workout,
     )
     .execute(tx.conn())
     .await?;
-    Ok(deleted.rows_affected() == 1)
+    Ok(Deleted::Deleted)
+}
+
+/// Archives a Workout as of `now`, clearing other Workouts' pointers to it. It
+/// keeps its plan and its own next. Returns whether the user has it.
+pub async fn archive(
+    tx: &mut WriteTx,
+    user: UserId,
+    workout: WorkoutId,
+    now: Instant,
+) -> Result<bool, Error> {
+    let (user, workout, now) = (user.get(), workout.get(), now.unix_millis());
+    let archived = sqlx::query!(
+        "UPDATE workouts SET archived_at = coalesce(archived_at, ?) WHERE user_id = ? AND id = ?",
+        now,
+        user,
+        workout,
+    )
+    .execute(tx.conn())
+    .await?;
+    if archived.rows_affected() == 0 {
+        return Ok(false);
+    }
+    clear_pointers_to(tx, user, workout).await?;
+    Ok(true)
+}
+
+/// Undoes [`archive`]. The pointers it cleared stay cleared. Returns whether
+/// the user has the Workout.
+pub async fn unarchive(tx: &mut WriteTx, user: UserId, workout: WorkoutId) -> Result<bool, Error> {
+    let (user, workout) = (user.get(), workout.get());
+    let unarchived = sqlx::query!(
+        "UPDATE workouts SET archived_at = NULL WHERE user_id = ? AND id = ?",
+        user,
+        workout,
+    )
+    .execute(tx.conn())
+    .await?;
+    Ok(unarchived.rows_affected() == 1)
+}
+
+async fn clear_pointers_to(tx: &mut WriteTx, user: i64, workout: i64) -> Result<(), Error> {
+    sqlx::query!(
+        "UPDATE workouts SET next_workout_id = NULL
+        WHERE user_id = ?1 AND next_workout_id = ?2 AND id <> ?2",
+        user,
+        workout,
+    )
+    .execute(tx.conn())
+    .await?;
+    Ok(())
 }
 
 async fn find_by_name(

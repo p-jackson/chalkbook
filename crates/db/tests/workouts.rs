@@ -9,7 +9,7 @@ use std::num::NonZeroU8;
 use db::{
     exercises::{self, NewExercise, Removed},
     planned_exercises, planned_sets,
-    workouts::{self, NewWorkout, Renamed},
+    workouts::{self, Deleted, NewWorkout, Renamed},
 };
 use domain::{
     account::Email,
@@ -107,6 +107,11 @@ impl TestDb {
     async fn names(&self, user: UserId) -> Vec<String> {
         let active = workouts::active(&self.pool, user).await.unwrap();
         active.into_iter().map(|workout| workout.name).collect()
+    }
+
+    async fn archived_names(&self, user: UserId) -> Vec<String> {
+        let archived = workouts::archived(&self.pool, user).await.unwrap();
+        archived.into_iter().map(|workout| workout.name).collect()
     }
 
     async fn next(&self, user: UserId, workout: WorkoutId) -> Option<WorkoutId> {
@@ -416,13 +421,60 @@ async fn deleting_a_workout_clears_pointers_to_it_and_frees_its_exercises() {
     write!(db, workouts::set_next, me, one, Some(one));
     write!(db, workouts::set_next, me, two, Some(one));
 
-    assert!(write!(db, workouts::delete, me, one));
+    assert_eq!(write!(db, workouts::delete, me, one), Deleted::Deleted);
 
     assert_eq!(workouts::plan(&db.pool, me, one).await.unwrap(), None);
     assert_eq!(db.next(me, two).await, None);
     assert_eq!(
         write!(db, exercises::remove, me, squat, NOW),
         Removed::Deleted
+    );
+}
+
+#[tokio::test]
+async fn archiving_moves_a_workout_to_archived_and_clears_other_pointers_to_it() {
+    let db = TestDb::new().await;
+    let me = db.user("me@example.com").await;
+    let one = db.workout(me, "Day 1").await;
+    let two = db.workout(me, "Day 2").await;
+    let three = db.workout(me, "Day 3").await;
+    db.planned(me, one, "Squat", &one_of_each_type()).await;
+    let before = db.plan(me, one).await;
+    write!(db, workouts::set_next, me, one, Some(one));
+    write!(db, workouts::set_next, me, two, Some(one));
+    write!(db, workouts::set_next, me, three, Some(two));
+
+    assert!(write!(db, workouts::archive, me, one, NOW));
+
+    assert_eq!(db.names(me).await, ["Day 2", "Day 3"]);
+    assert_eq!(db.archived_names(me).await, ["Day 1"]);
+    assert_eq!(db.next(me, two).await, None);
+    assert_eq!(db.next(me, three).await, Some(two));
+    assert_eq!(db.next(me, one).await, Some(one));
+    let archived = db.plan(me, one).await;
+    assert!(archived.workout.archived);
+    assert_eq!(archived.exercises, before.exercises);
+    assert!(!write!(db, workouts::set_next, me, two, Some(one)));
+
+    assert!(write!(db, workouts::unarchive, me, one));
+
+    assert_eq!(db.names(me).await, ["Day 1", "Day 2", "Day 3"]);
+    assert_eq!(db.archived_names(me).await, [""; 0]);
+    assert!(!db.plan(me, one).await.workout.archived);
+    assert_eq!(db.next(me, two).await, None);
+    assert!(write!(db, workouts::set_next, me, two, Some(one)));
+}
+
+#[tokio::test]
+async fn an_archived_workouts_name_is_still_taken() {
+    let db = TestDb::new().await;
+    let me = db.user("me@example.com").await;
+    let one = db.workout(me, "Day 1").await;
+    write!(db, workouts::archive, me, one, NOW);
+
+    assert_eq!(
+        write!(db, workouts::create, me, &name("day 1")),
+        NewWorkout::NameTaken("Day 1".to_owned())
     );
 }
 
@@ -465,7 +517,18 @@ async fn another_user_cant_see_or_change_a_workout() {
     );
     assert!(!write!(db, workouts::set_next, you, mine, None));
     assert!(!write!(db, workouts::set_next, you, yours, Some(mine)));
-    assert!(!write!(db, workouts::delete, you, mine));
+    assert_eq!(write!(db, workouts::delete, you, mine), Deleted::NotFound);
+    assert!(!write!(db, workouts::archive, you, mine, NOW));
+    assert!(!write!(db, workouts::unarchive, you, mine));
+    assert_eq!(
+        workouts::archived(&db.pool, you)
+            .await
+            .unwrap()
+            .into_iter()
+            .map(|workout| workout.name)
+            .collect::<Vec<_>>(),
+        [""; 0]
+    );
     assert_eq!(
         write!(db, planned_exercises::add, you, mine, dip, &[]),
         None

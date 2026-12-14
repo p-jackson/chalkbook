@@ -831,12 +831,19 @@ fn box_label(number: usize, set: &Set) -> String {
         (Some(load), None) => format!("{load} kg, empty"),
         (None, None) => "empty".to_owned(),
     };
-    match set.targets.set_type() {
-        SetType::Straight => format!("Set {number}: {what}"),
+    let extra = set.is_extra.then_some("Extra");
+    let set_type = match set.targets.set_type() {
+        SetType::Straight => None,
         set_type @ (SetType::Backoff | SetType::MyoRep | SetType::ToFailure) => {
-            format!("Set {number}, {}: {what}", set_type.label())
+            Some(set_type.label())
         }
-    }
+    };
+    let set = format!("Set {number}");
+    let name: Vec<&str> = [Some(set.as_str()), extra, set_type]
+        .into_iter()
+        .flatten()
+        .collect();
+    format!("{}: {what}", name.join(", "))
 }
 
 fn draft(exercise: &SessionExercise, index: usize, set: &Set, past: &History) -> SetDraft {

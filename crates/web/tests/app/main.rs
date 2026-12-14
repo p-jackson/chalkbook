@@ -5,6 +5,7 @@
 
 mod account;
 mod admin;
+mod begin;
 mod exercises;
 mod history;
 mod icons;

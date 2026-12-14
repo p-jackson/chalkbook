@@ -1,9 +1,11 @@
 use domain::{
-    model::{ExerciseId, Instant, Kg, LocalDateTime, SessionExerciseId, SessionId, UserId},
-    session::{AD_HOC_NAME, Log, Session, SessionExercise, Status, Summary},
+    model::{
+        ExerciseId, Instant, Kg, LocalDateTime, SessionExerciseId, SessionId, UserId, WorkoutId,
+    },
+    session::{self as rules, AD_HOC_NAME, Log, Session, SessionExercise, Status, Summary},
 };
 
-use crate::{Error, Pool, WriteTx, sets};
+use crate::{Error, Pool, WriteTx, history, planned_sets, session_exercises::AddedPlanned, sets};
 
 struct SummaryRow {
     id: i64,
@@ -69,18 +71,114 @@ pub async fn create(tx: &mut WriteTx, user: UserId, now: Instant) -> Result<NewS
     .await;
     match created {
         Ok(id) => Ok(NewSession::Created(SessionId::new(id))),
-        Err(error) if is_unique_violation(&error) => {
-            let id = sqlx::query_scalar!(
-                r#"SELECT id AS "id!: i64" FROM sessions
-                WHERE user_id = ? AND ended_local IS NULL AND deleted_at IS NULL"#,
-                user,
-            )
-            .fetch_one(tx.conn())
-            .await?;
-            Ok(NewSession::AlreadyUnfinished(SessionId::new(id)))
-        }
+        Err(error) if is_unique_violation(&error) => Ok(NewSession::AlreadyUnfinished(
+            unfinished_id(tx, user).await?,
+        )),
         Err(error) => Err(error),
     }
+}
+
+/// The result of [`begin`].
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Begun {
+    Created {
+        session: SessionId,
+        /// What each Planned Exercise became, in order.
+        exercises: Vec<AddedPlanned>,
+    },
+    /// The user already has this unfinished Session, and may have only one.
+    /// Nothing was created, and `tx` is still usable.
+    AlreadyUnfinished(SessionId),
+    /// The user has no such Workout, or it's archived. Nothing was created.
+    NotFound,
+}
+
+/// Creates a not-started Session that follows a Workout. Its Planned Exercises
+/// are copied in order, each linked to its Session Exercise, with the empty
+/// Sets [`planned_boxes`](rules::planned_boxes) gives from its Planned Sets and
+/// what was filled in Last Time through it. Later edits to the Workout never
+/// change the Session.
+pub async fn begin(
+    tx: &mut WriteTx,
+    user: UserId,
+    workout: WorkoutId,
+    now: Instant,
+) -> Result<Begun, Error> {
+    let (user, workout, now) = (user.get(), workout.get(), now.unix_millis());
+    let created = sqlx::query_scalar!(
+        r#"INSERT INTO sessions (user_id, workout_id, created_at)
+        SELECT user_id, id, ? FROM workouts
+        WHERE user_id = ? AND id = ? AND archived_at IS NULL
+        RETURNING id AS "id!: i64""#,
+        now,
+        user,
+        workout,
+    )
+    .fetch_optional(tx.conn())
+    .await;
+    let session = match created {
+        Ok(Some(id)) => id,
+        Ok(None) => return Ok(Begun::NotFound),
+        Err(error) if is_unique_violation(&error) => {
+            return Ok(Begun::AlreadyUnfinished(unfinished_id(tx, user).await?));
+        }
+        Err(error) => return Err(error),
+    };
+    let planned = sqlx::query!(
+        r#"SELECT id AS "id!", exercise_id FROM planned_exercises
+        WHERE user_id = ? AND workout_id = ?
+        ORDER BY position"#,
+        user,
+        workout,
+    )
+    .fetch_all(tx.conn())
+    .await?;
+    let mut exercises = Vec::with_capacity(planned.len());
+    for (position, planned) in (1_i64..).zip(planned) {
+        let session_exercise = sqlx::query_scalar!(
+            r#"INSERT INTO session_exercises (
+                user_id, session_id, planned_exercise_id, exercise_id, position
+            ) VALUES (?, ?, ?, ?, ?)
+            RETURNING id AS "id!: i64""#,
+            user,
+            session,
+            planned.id,
+            planned.exercise_id,
+            position,
+        )
+        .fetch_one(tx.conn())
+        .await?;
+        let targets: Vec<_> = planned_sets::of(tx.conn(), user, planned.id)
+            .await?
+            .into_iter()
+            .map(|set| set.targets)
+            .collect();
+        let done = history::filled_in_last_time(tx.conn(), user, planned.id).await?;
+        let mut sets = Vec::new();
+        for (place, planned_box) in (1_i64..).zip(rules::planned_boxes(&targets, done)) {
+            let set = sets::insert_empty(tx, user, session_exercise, place, planned_box);
+            sets.push(set.await?);
+        }
+        exercises.push(AddedPlanned {
+            session_exercise: SessionExerciseId::new(session_exercise),
+            sets,
+        });
+    }
+    Ok(Begun::Created {
+        session: SessionId::new(session),
+        exercises,
+    })
+}
+
+async fn unfinished_id(tx: &mut WriteTx, user: i64) -> Result<SessionId, Error> {
+    let id = sqlx::query_scalar!(
+        r#"SELECT id AS "id!: i64" FROM sessions
+        WHERE user_id = ? AND ended_local IS NULL AND deleted_at IS NULL"#,
+        user,
+    )
+    .fetch_one(tx.conn())
+    .await?;
+    Ok(SessionId::new(id))
 }
 
 fn is_unique_violation(error: &Error) -> bool {
@@ -476,14 +574,7 @@ pub async fn restore(
         Ok(done) if done.rows_affected() == 1 => Ok(Restored::Restored),
         Ok(_) => Ok(Restored::NotDeleted),
         Err(error) if is_unique_violation(&error) => {
-            let id = sqlx::query_scalar!(
-                r#"SELECT id AS "id!: i64" FROM sessions
-                WHERE user_id = ? AND ended_local IS NULL AND deleted_at IS NULL"#,
-                user,
-            )
-            .fetch_one(tx.conn())
-            .await?;
-            Ok(Restored::AlreadyUnfinished(SessionId::new(id)))
+            Ok(Restored::AlreadyUnfinished(unfinished_id(tx, user).await?))
         }
         Err(error) => Err(error),
     }
