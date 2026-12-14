@@ -37,6 +37,10 @@ pub mod name;
 /// Planned Sets: what each Set Type's targets are, how they change, and how they
 /// read in a summary.
 pub mod planned_set;
+/// Progress: what an Exercise's finished Sessions add up to, for its charts:
+/// a Best and a Volume Load per Session. Measured values only, never
+/// coaching.
+pub mod progress;
 /// Sessions: what was done in the gym, the rules of their lifecycle, and how
 /// their floating wall-clock times read (ADR 0008).
 pub mod session;

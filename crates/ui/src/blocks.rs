@@ -12,8 +12,13 @@ pub mod link_list;
 pub mod option_grid;
 /// A labelled password input with a Show/Hide toggle.
 pub mod password_field;
+/// Links that switch between ranges of a page, such as how far back its charts
+/// go.
+pub mod range_links;
 /// A search box for a list.
 pub mod search_form;
+/// A chart of one value per Session, drawn as inline SVG.
+pub mod session_chart;
 /// A Set of a Session as a box to tap, and the grid of them.
 pub mod set_box;
 /// The bottom sheet where one Set is entered, with its keypad.
@@ -38,7 +43,9 @@ pub(crate) fn examples() -> impl Iterator<Item = &'static Example> {
         .chain(edit_row::EXAMPLES)
         .chain(option_grid::EXAMPLES)
         .chain(stepper::EXAMPLES)
+        .chain(range_links::EXAMPLES)
         .chain(search_form::EXAMPLES)
+        .chain(session_chart::EXAMPLES)
         .chain(set_box::EXAMPLES)
         .chain(set_sheet::EXAMPLES)
         .chain(start_prompt::EXAMPLES)

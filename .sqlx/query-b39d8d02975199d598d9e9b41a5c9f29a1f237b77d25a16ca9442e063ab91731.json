@@ -1,0 +1,218 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT exercise_id AS \"exercise_id!\", id AS \"id!\",\n            session_exercise_id AS \"session_exercise_id!\", set_type AS \"set_type!\", load_g,\n            reps, rpe_x10, partial_reps, mini_set_reps, is_extra AS \"is_extra!: bool\",\n            logged_local, target_reps_min, target_reps_max, target_rpe_x10,\n            target_backoff_pct, target_mini_reps, target_mini_count\n        FROM (\n            SELECT se.exercise_id, sets.id, sets.session_exercise_id, sets.set_type,\n                sets.load_g, sets.reps, sets.rpe_x10, sets.partial_reps, sets.mini_set_reps,\n                sets.is_extra, sets.logged_local, sets.target_reps_min, sets.target_reps_max,\n                sets.target_rpe_x10, sets.target_backoff_pct, sets.target_mini_reps,\n                sets.target_mini_count,\n                row_number() OVER (\n                    PARTITION BY se.exercise_id, sets.set_type, sets.reps, sets.rpe_x10\n                    ORDER BY sets.load_g DESC, sets.logged_local DESC, sets.id DESC\n                ) AS place\n            FROM sessions\n            JOIN session_exercises AS se\n                ON se.session_id = sessions.id AND se.user_id = sessions.user_id\n            JOIN sets ON sets.session_exercise_id = se.id AND sets.user_id = se.user_id\n            WHERE sessions.user_id = ? AND sessions.ended_local IS NOT NULL\n                AND sessions.deleted_at IS NULL AND sets.reps > 0\n        )\n        WHERE place = 1\n        ORDER BY id",
+  "describe": {
+    "columns": [
+      {
+        "name": "exercise_id!",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "session_exercises",
+            "name": "exercise_id"
+          }
+        }
+      },
+      {
+        "name": "id!",
+        "ordinal": 1,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "sets",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "name": "session_exercise_id!",
+        "ordinal": 2,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "sets",
+            "name": "session_exercise_id"
+          }
+        }
+      },
+      {
+        "name": "set_type!",
+        "ordinal": 3,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "sets",
+            "name": "set_type"
+          }
+        }
+      },
+      {
+        "name": "load_g",
+        "ordinal": 4,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "sets",
+            "name": "load_g"
+          }
+        }
+      },
+      {
+        "name": "reps",
+        "ordinal": 5,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "sets",
+            "name": "reps"
+          }
+        }
+      },
+      {
+        "name": "rpe_x10",
+        "ordinal": 6,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "sets",
+            "name": "rpe_x10"
+          }
+        }
+      },
+      {
+        "name": "partial_reps",
+        "ordinal": 7,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "sets",
+            "name": "partial_reps"
+          }
+        }
+      },
+      {
+        "name": "mini_set_reps",
+        "ordinal": 8,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "sets",
+            "name": "mini_set_reps"
+          }
+        }
+      },
+      {
+        "name": "is_extra!: bool",
+        "ordinal": 9,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "sets",
+            "name": "is_extra"
+          }
+        }
+      },
+      {
+        "name": "logged_local",
+        "ordinal": 10,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "sets",
+            "name": "logged_local"
+          }
+        }
+      },
+      {
+        "name": "target_reps_min",
+        "ordinal": 11,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "sets",
+            "name": "target_reps_min"
+          }
+        }
+      },
+      {
+        "name": "target_reps_max",
+        "ordinal": 12,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "sets",
+            "name": "target_reps_max"
+          }
+        }
+      },
+      {
+        "name": "target_rpe_x10",
+        "ordinal": 13,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "sets",
+            "name": "target_rpe_x10"
+          }
+        }
+      },
+      {
+        "name": "target_backoff_pct",
+        "ordinal": 14,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "sets",
+            "name": "target_backoff_pct"
+          }
+        }
+      },
+      {
+        "name": "target_mini_reps",
+        "ordinal": 15,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "sets",
+            "name": "target_mini_reps"
+          }
+        }
+      },
+      {
+        "name": "target_mini_count",
+        "ordinal": 16,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "sets",
+            "name": "target_mini_count"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      true,
+      true,
+      true,
+      true,
+      true,
+      false,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true
+    ]
+  },
+  "hash": "b39d8d02975199d598d9e9b41a5c9f29a1f237b77d25a16ca9442e063ab91731"
+}

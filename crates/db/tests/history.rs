@@ -16,6 +16,7 @@ use domain::{
         SessionId, SetType, UserId,
     },
     planned_set::{RepRange, Targets},
+    progress::PastSession,
     session::{AD_HOC_NAME, Done},
     workout::WorkoutName,
 };
@@ -428,6 +429,183 @@ async fn another_user_cant_see_the_history() {
     assert_eq!(
         db.best_candidates(alice, squat).await,
         [(did(100, 5, 80), Some(day(1)))]
+    );
+}
+
+fn sessions_done(past: Vec<PastSession>) -> Vec<(SessionId, LocalDateTime, Vec<Done>)> {
+    past.into_iter()
+        .map(|session| {
+            assert_eq!(session.source, AD_HOC_NAME);
+            let done = session.sets.into_iter().map(|set| set.done).collect();
+            (session.id, session.started, done)
+        })
+        .collect()
+}
+
+impl TestDb {
+    async fn past_sessions(
+        &self,
+        user: UserId,
+        exercise: ExerciseId,
+    ) -> Vec<(SessionId, LocalDateTime, Vec<Done>)> {
+        let found = history::past_sessions(&self.pool, user, exercise)
+            .await
+            .unwrap();
+        sessions_done(found)
+    }
+
+    async fn progress(&self, user: UserId) -> Vec<(ExerciseId, Option<LocalDateTime>, Vec<Done>)> {
+        let last_done = history::last_done(&self.pool, user).await.unwrap();
+        let mut candidates = history::all_best_candidates(&self.pool, user)
+            .await
+            .unwrap();
+        let mut found: Vec<_> = last_done
+            .into_iter()
+            .map(|(exercise, at)| {
+                let sets = candidates.remove(&exercise).unwrap_or_default();
+                let done = sets.into_iter().map(|set| set.done).collect();
+                (exercise, Some(at), done)
+            })
+            .collect();
+        found.extend(candidates.into_iter().map(|(exercise, sets)| {
+            (
+                exercise,
+                None,
+                sets.into_iter().map(|set| set.done).collect(),
+            )
+        }));
+        found
+    }
+}
+
+#[tokio::test]
+async fn past_sessions_are_the_finished_ones_with_the_exercise_most_recent_first() {
+    let db = TestDb::new().await;
+    let me = db.user("me@example.com").await;
+    let squat = db.exercise(me, "Squat").await;
+    let bench = db.exercise(me, "Bench Press").await;
+    let (older, _) = db
+        .finished(
+            me,
+            &[
+                (Doing::Exercise(squat), &[did(100, 5, 80), did(90, 8, 85)]),
+                (Doing::Exercise(bench), &[did(60, 5, 80)]),
+                (Doing::Exercise(squat), &[did(80, 10, 0)]),
+            ],
+            day(1),
+        )
+        .await;
+    let (later, _) = db
+        .finished(me, &[(Doing::Exercise(squat), &[did(110, 3, 90)])], day(3))
+        .await;
+    let (_, empty) = db
+        .finished(me, &[(Doing::Exercise(bench), &[did(65, 5, 80)])], day(4))
+        .await;
+    let (squat_added_after, _) = db
+        .finished(me, &[(Doing::Exercise(bench), &[did(70, 5, 80)])], day(5))
+        .await;
+    write!(db, session_exercises::add, me, squat_added_after, squat).unwrap();
+    write!(db, sets::add, me, empty[0]).unwrap();
+    db.unfinished(me, &[(Doing::Exercise(squat), &[did(150, 5, 80)])], day(6))
+        .await;
+
+    assert_eq!(
+        db.past_sessions(me, squat).await,
+        [
+            (later, day(3), vec![did(110, 3, 90)]),
+            (
+                older,
+                day(1),
+                vec![did(100, 5, 80), did(90, 8, 85), did(80, 10, 0)]
+            ),
+        ],
+        "both Squats of the older Session in order, and not an empty Squat or today's"
+    );
+    assert_eq!(db.past_sessions(me, bench).await.len(), 3);
+}
+
+#[tokio::test]
+async fn past_sessions_leave_out_deleted_sessions() {
+    let db = TestDb::new().await;
+    let me = db.user("me@example.com").await;
+    let squat = db.exercise(me, "Squat").await;
+    let (kept, _) = db
+        .finished(me, &[(Doing::Exercise(squat), &[did(100, 5, 80)])], day(1))
+        .await;
+    let (deleted, _) = db
+        .finished(me, &[(Doing::Exercise(squat), &[did(140, 5, 80)])], day(2))
+        .await;
+    assert!(write!(db, sessions::delete, me, deleted, NOW));
+
+    assert_eq!(
+        db.past_sessions(me, squat).await,
+        [(kept, day(1), vec![did(100, 5, 80)])]
+    );
+    assert_eq!(
+        db.progress(me).await,
+        [(squat, Some(day(1)), vec![did(100, 5, 80)])]
+    );
+}
+
+#[tokio::test]
+async fn progress_has_each_done_exercises_last_start_and_best_candidates() {
+    let db = TestDb::new().await;
+    let me = db.user("me@example.com").await;
+    let squat = db.exercise(me, "Squat").await;
+    let bench = db.exercise(me, "Bench Press").await;
+    let never = db.exercise(me, "Deadlift").await;
+    db.finished(
+        me,
+        &[
+            (Doing::Exercise(squat), &[did(100, 5, 80), did(90, 5, 80)]),
+            (Doing::Exercise(bench), &[did(60, 5, 80)]),
+        ],
+        day(1),
+    )
+    .await;
+    db.finished(me, &[(Doing::Exercise(squat), &[did(80, 12, 0)])], day(2))
+        .await;
+    db.unfinished(
+        me,
+        &[
+            (Doing::Exercise(squat), &[did(150, 5, 80)]),
+            (Doing::Exercise(never), &[did(200, 1, 100)]),
+        ],
+        day(3),
+    )
+    .await;
+
+    let mut found = db.progress(me).await;
+    found.sort_by_key(|(exercise, _, _)| *exercise);
+    assert_eq!(
+        found,
+        [
+            (squat, Some(day(2)), vec![did(100, 5, 80), did(80, 12, 0)]),
+            (bench, Some(day(1)), vec![did(60, 5, 80)]),
+        ],
+        "not the lighter 90 × 5, today's Sets or the Exercise only done today"
+    );
+}
+
+#[tokio::test]
+async fn another_user_cant_see_past_sessions_or_progress() {
+    let db = TestDb::new().await;
+    let alice = db.user("alice@example.com").await;
+    let bob = db.user("bob@example.com").await;
+    let squat = db.exercise(alice, "Squat").await;
+    let (session, _) = db
+        .finished(
+            alice,
+            &[(Doing::Exercise(squat), &[did(100, 5, 80)])],
+            day(1),
+        )
+        .await;
+
+    assert_eq!(db.past_sessions(bob, squat).await, []);
+    assert_eq!(db.progress(bob).await, []);
+    assert_eq!(
+        db.past_sessions(alice, squat).await,
+        [(session, day(1), vec![did(100, 5, 80)])]
     );
 }
 

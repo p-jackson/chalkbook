@@ -1,5 +1,11 @@
 use db::exercises::{Removed, Updated};
-use domain::{exercise::Exercise, model::ExerciseId};
+use domain::{
+    exercise::Exercise,
+    history,
+    model::{ExerciseId, LocalDateTime},
+    progress::{self, BestMeasure, PastSession, Point, RANGES, Range},
+    session,
+};
 use serde::Serialize;
 use topcoat::{
     Result,
@@ -13,6 +19,11 @@ use topcoat::{
     view::{View, attributes, component, view},
 };
 use ui::{
+    blocks::{
+        link_list::{link_list, link_row},
+        range_links::{RangeLink, range_links},
+        session_chart::{ChartMarks, ChartPoint, session_chart},
+    },
     components::{
         alert::alert,
         button::{ButtonVariant, button},
@@ -24,9 +35,10 @@ use ui::{
 
 use super::{Errors, SettingsForm, parent, settings_form, unarchive_notice};
 use crate::{
-    app::_logged_in::progress,
+    app::_logged_in::progress::progress_page,
+    app::_logged_in::sessions::session_id::session_href,
     auth::{self, require_user},
-    pool,
+    local_time, pool,
     shell::{back_override, shell},
 };
 
@@ -37,6 +49,7 @@ module_param!(pub(crate) exercise_id: i64 else not_found);
 struct ExerciseQuery {
     back: Option<String>,
     saved: Option<bool>,
+    range: Option<String>,
 }
 
 impl ExerciseQuery {
@@ -44,8 +57,14 @@ impl ExerciseQuery {
         Self {
             back: back_override(cx).map(str::to_owned),
             saved: None,
+            range: None,
         }
     }
+}
+
+fn requested_range(cx: &Cx) -> Range {
+    let query = query_params::<ExerciseQuery>(cx).ok();
+    progress::parse_range(query.as_ref().and_then(|query| query.range.as_deref()))
 }
 
 #[page]
@@ -97,9 +116,7 @@ async fn remove_exercise(cx: &Cx) -> Result<SeeOther> {
     let removed = db::exercises::remove(&mut tx, user, id, auth::clock(cx).now()).await?;
     tx.commit().await?;
     match removed {
-        Removed::Deleted | Removed::Archived => {
-            Ok(see_other(href!(progress::progress_page).resolve(cx)))
-        }
+        Removed::Deleted | Removed::Archived => Ok(see_other(href!(progress_page).resolve(cx))),
         Removed::NotFound => Err(not_found().into()),
     }
 }
@@ -127,6 +144,7 @@ pub(crate) fn exercise_href_back_to(cx: &Cx, id: ExerciseId, back: String) -> St
     let query = ExerciseQuery {
         back: Some(back),
         saved: None,
+        range: None,
     };
     href!(exercise_page, exercise_id: id.get())
         .query(query)
@@ -167,7 +185,7 @@ async fn exercise_screen(
             if exercise.archived {
                 unarchive_notice(exercise: exercise.clone())
             }
-            section(title: "History", note("No Sessions yet"))
+            exercise_history(exercise: exercise.id)
             section(
                 title: "Settings",
                 gap: Gap::Lg,
@@ -193,4 +211,100 @@ async fn exercise_screen(
             }
         )
     })
+}
+
+#[component]
+async fn exercise_history(cx: &Cx, exercise: ExerciseId) -> Result<impl View> {
+    let user = require_user(cx).await?;
+    let past = db::history::past_sessions(pool(cx), user, exercise).await?;
+    let now = local_time::local_now(cx);
+    let range = requested_range(cx);
+    let charts = progress::charts(&past, range, now);
+    let links: Vec<RangeLink> = RANGES
+        .into_iter()
+        .map(|choice| RangeLink {
+            label: progress::range_label(choice).to_owned(),
+            href: range_href(cx, exercise, choice),
+            current: choice == range,
+        })
+        .collect();
+    let best_title = match charts.best_measure {
+        BestMeasure::E1rm => "Best \u{2248}e1RM",
+        BestMeasure::MostReps => "Most reps",
+    };
+    let best = chart_points(&charts.best, now);
+    let volume_load = charts.volume_load.map(|points| chart_points(&points, now));
+    let recent: Vec<PastSession> = past.into_iter().take(progress::RECENT_SESSIONS).collect();
+    Ok(view! {
+        if recent.is_empty() {
+            section(title: "History", note("No Sessions yet"))
+        } else {
+            section(
+                title: "History",
+                gap: Gap::Lg,
+                range_links(label: "Range", links: links)
+                session_chart(title: best_title, marks: ChartMarks::Points, points: best)
+                if let Some(volume_load) = volume_load {
+                    session_chart(
+                        title: "Volume Load (kg)",
+                        marks: ChartMarks::Bars,
+                        points: volume_load,
+                    )
+                }
+            )
+            section(
+                title: "Recent Sessions",
+                link_list(
+                    for past in recent {
+                        link_row(
+                            label: format!(
+                                "{} \u{b7} {}",
+                                session::short_date(past.started, now),
+                                past.source
+                            ),
+                            href: session_href(cx, past.id),
+                            detail: past
+                                .sets
+                                .iter()
+                                .map(|set| history::describe_set(&set.done))
+                                .collect::<Vec<_>>(),
+                        )
+                    }
+                )
+            )
+        }
+    })
+}
+
+fn chart_points(points: &[Point], now: LocalDateTime) -> Vec<ChartPoint> {
+    points
+        .iter()
+        .map(|point| {
+            let date = session::short_date(point.started, now);
+            let (value, text, described) = match &point.value {
+                Some(value) => (
+                    Some(value.amount),
+                    value.text.clone(),
+                    value.described.clone(),
+                ),
+                None => (None, String::new(), String::new()),
+            };
+            ChartPoint {
+                title: format!("{date} \u{b7} {}: {described}", point.source),
+                date,
+                value,
+                text,
+            }
+        })
+        .collect()
+}
+
+fn range_href(cx: &Cx, exercise: ExerciseId, range: Range) -> String {
+    let query = ExerciseQuery {
+        range: (range != Range::default()).then(|| progress::range_key(range).to_owned()),
+        ..ExerciseQuery::keeping_back(cx)
+    };
+    href!(exercise_page, exercise_id: exercise.get())
+        .query(query)
+        .resolve(cx)
 }

@@ -378,6 +378,11 @@ pub const ALL: &[Named] = &[
         description: "workouts plus the ad hoc Session `today`, started 30 minutes ago, copied from Planned Exercises: Squat from Powerlifting Day 1 with its top set filled in (150 × 3 @9) and three empty 85% Backoffs, Lat Pulldown's empty Myo-rep Set, and Leg Curl's two empty To Failure Sets from Day 2",
         build: set_types_session,
     },
+    Named {
+        name: "exercise-history",
+        description: "workouts plus 14 finished ad hoc Sessions, labelled `days-<n>` by how many days ago they started: Squat in each (a top set and two Backoffs), 11 within 12 weeks, of which `days-25` has no RPE and so no e1RM; Dip without a Load in `days-4`, `days-18` and `days-32`; and Deadlift in `days-39` and `days-130` only",
+        build: exercise_history,
+    },
 ];
 
 fn workouts(now: Instant, user: &str) -> Fixture {
@@ -590,6 +595,51 @@ fn logging_with_history(now: Instant, user: &str) -> Fixture {
                 ("Powerlifting Day 2", "Deadlift", vec![]),
             ],
         )
+}
+
+fn exercise_history(now: Instant, user: &str) -> Fixture {
+    let bodyweight = |reps: u16, minutes| {
+        Some((
+            Done {
+                reps: Some(reps),
+                ..Done::EMPTY
+            },
+            minutes,
+        ))
+    };
+    let mut fixture = workouts(now, user);
+    let days = [4, 11, 18, 25, 32, 39, 46, 53, 60, 67, 74, 100, 130, 160];
+    for (index, days_ago) in days.into_iter().enumerate() {
+        let at = |minutes: i64| days_ago * MINUTES_IN_A_DAY + minutes;
+        let step = i64::try_from(days.len() - index).unwrap_or_default();
+        let top = 130_000 + step * 2_500;
+        let rpe = if days_ago == 25 { 0 } else { 85 };
+        let mut exercises: Vec<DoneFor> = vec![(
+            "Squat",
+            vec![
+                Some((done(top, 3, rpe), at(80))),
+                Some((done(top - 20_000, 5, rpe.min(80)), at(75))),
+                Some((done(top - 20_000, 5, rpe.min(80)), at(70))),
+            ],
+        )];
+        match days_ago {
+            4 => exercises.push(("Dip", vec![bodyweight(12, at(50)), bodyweight(10, at(45))])),
+            18 => exercises.push(("Dip", vec![bodyweight(11, at(50))])),
+            32 => exercises.push(("Dip", vec![bodyweight(9, at(50)), bodyweight(9, at(45))])),
+            39 => exercises.push(("Deadlift", vec![Some((done(180_000, 3, 85), at(50)))])),
+            130 => exercises.push(("Deadlift", vec![Some((done(170_000, 3, 85), at(50)))])),
+            _ => {}
+        }
+        fixture = fixture.session(
+            &format!("days-{days_ago}"),
+            SessionState::Finished {
+                started: at(90),
+                ended: at(30),
+            },
+            exercises,
+        );
+    }
+    fixture
 }
 
 fn reps(from: u8, to: u8) -> RepRange {
