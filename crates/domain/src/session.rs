@@ -317,6 +317,35 @@ pub fn next_set(log: &Log, set: SetId) -> Option<SetId> {
     sets.next()
 }
 
+/// One empty Set a Planned Exercise starts with in a Session begun from its
+/// Workout.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PlannedBox {
+    pub targets: Targets,
+    pub is_extra: bool,
+}
+
+/// The Sets a Planned Exercise with `planned` starts with in a new Session, one
+/// box each: a box per Planned Set, then Extra Sets until there are as many as
+/// the `done_last_time` Sets filled in Last Time through that Planned Exercise.
+/// An Extra Set has the targets of the last Planned Set, or none without one.
+/// Fewer done Last Time never drops a planned box.
+pub fn planned_boxes(planned: &[Targets], done_last_time: usize) -> Vec<PlannedBox> {
+    let extra = planned.last().copied().unwrap_or(Targets::EMPTY);
+    let planned_boxes = planned.iter().map(|targets| PlannedBox {
+        targets: *targets,
+        is_extra: false,
+    });
+    let extra_boxes = std::iter::repeat_n(
+        PlannedBox {
+            targets: extra,
+            is_extra: true,
+        },
+        done_last_time.saturating_sub(planned.len()),
+    );
+    planned_boxes.chain(extra_boxes).collect()
+}
+
 /// Sessions deleted before this, [`PURGE_AFTER`] ago at `now`, are purged.
 pub fn purge_cutoff(now: Instant) -> Instant {
     clock::before(now, PURGE_AFTER)
@@ -925,5 +954,70 @@ mod tests {
                 shown
             );
         }
+    }
+
+    fn straight(reps: u8) -> Targets {
+        let reps = NonZeroU8::new(reps);
+        Targets::Straight {
+            reps: planned_set::RepRange::new(reps, reps).unwrap_or(planned_set::RepRange::ANY),
+            rpe: None,
+        }
+    }
+
+    fn boxes(planned: &[Targets], done_last_time: usize) -> Vec<(Targets, bool)> {
+        planned_boxes(planned, done_last_time)
+            .into_iter()
+            .map(|planned| (planned.targets, planned.is_extra))
+            .collect()
+    }
+
+    #[test]
+    fn fewer_sets_last_time_keeps_every_planned_box() {
+        let plan = [straight(5), straight(5), straight(3)];
+        let planned = vec![
+            (straight(5), false),
+            (straight(5), false),
+            (straight(3), false),
+        ];
+        assert_eq!(boxes(&plan, 1), planned);
+        assert_eq!(boxes(&plan, 0), planned);
+        assert_eq!(boxes(&plan, 3), planned);
+    }
+
+    #[test]
+    fn more_sets_last_time_adds_extra_sets_with_the_last_planned_targets() {
+        let plan = [straight(5), straight(3)];
+        assert_eq!(
+            boxes(&plan, 4),
+            [
+                (straight(5), false),
+                (straight(3), false),
+                (straight(3), true),
+                (straight(3), true),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_plan_edited_down_after_doing_more_shows_the_difference_as_extra_sets() {
+        let edited_from_four_to_three = [straight(8); 3];
+        assert_eq!(
+            boxes(&edited_from_four_to_three, 4),
+            [
+                (straight(8), false),
+                (straight(8), false),
+                (straight(8), false),
+                (straight(8), true),
+            ]
+        );
+    }
+
+    #[test]
+    fn extra_sets_of_a_plan_with_no_sets_have_no_targets() {
+        assert_eq!(boxes(&[], 0), []);
+        assert_eq!(
+            boxes(&[], 2),
+            [(Targets::EMPTY, true), (Targets::EMPTY, true)]
+        );
     }
 }

@@ -13,7 +13,7 @@ use ui::{
         text_field::text_field,
     },
     components::button::button,
-    layout::{Gap, stack::stack},
+    layout::{Gap, section::section, stack::stack},
     shell::Tab,
 };
 
@@ -30,6 +30,7 @@ pub(crate) mod workout_id;
 pub(crate) async fn workouts_page(cx: &Cx) -> Result<impl View> {
     let user = require_user(cx).await?;
     let workouts = db::workouts::active(pool(cx), user).await?;
+    let archived = db::workouts::archived(pool(cx), user).await?;
     Ok(view! {
         shell(
             title: "Workouts",
@@ -54,6 +55,19 @@ pub(crate) async fn workouts_page(cx: &Cx) -> Result<impl View> {
                     )
                 }
             )
+            if !archived.is_empty() {
+                section(
+                    title: "Archived",
+                    link_list(
+                        for workout in archived {
+                            link_row(
+                                href: workout_id::workout_href(cx, workout.id),
+                                label: workout.name,
+                            )
+                        }
+                    )
+                )
+            }
         )
     })
 }

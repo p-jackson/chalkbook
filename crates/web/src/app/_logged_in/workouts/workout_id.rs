@@ -1,3 +1,4 @@
+use db::sessions::Begun;
 use domain::{
     model::WorkoutId,
     planned_set,
@@ -7,25 +8,38 @@ use serde::{Deserialize, Serialize};
 use topcoat::{
     Result,
     context::Cx,
-    router::{error::RouterErrorExt as _, href, module_param, page, query_params},
-    view::{View, component, view},
+    router::{
+        error::{RouterErrorExt as _, SeeOther, not_found, see_other},
+        href, module_param, page, query_params, route,
+    },
+    view::{View, attributes, component, view},
 };
 use ui::{
     blocks::{
         edit_row::{Place, edit_row},
         link_list::{LinkRowKind, link_list, link_row},
     },
-    layout::section::{SectionAction, section},
+    components::{
+        alert::{alert, alert_description, alert_title},
+        button::{ButtonSize, ButtonVariant, button},
+    },
+    layout::{
+        Gap,
+        section::{SectionAction, section},
+        stack::stack,
+    },
     shell::Tab,
     text::note,
 };
 
 use crate::{
-    auth::require_user,
+    app::_logged_in::sessions::session_id::session_href,
+    auth::{clock, require_user},
     pool,
     shell::{Parent, shell},
 };
 
+pub(crate) mod archive;
 pub(crate) mod delete;
 pub(crate) mod exercises;
 pub(crate) mod name;
@@ -84,9 +98,12 @@ impl From<ShiftDirection> for Direction {
 
 #[page]
 async fn workout_page(cx: &Cx) -> Result<impl View> {
+    let user = require_user(cx).await?;
     let Plan { workout, exercises } = requested_plan(cx).await?;
     let id = workout.id.get();
     let editing = EditQuery::is_on(cx);
+    let unfinished = db::sessions::unfinished(pool(cx), user).await?.is_some();
+    let followed = db::workouts::followed(pool(cx), user, workout.id).await?;
     let edit = (!exercises.is_empty()).then(|| {
         edit_action(
             editing,
@@ -99,6 +116,9 @@ async fn workout_page(cx: &Cx) -> Result<impl View> {
             title: workout.name.clone(),
             tab: Tab::Workouts,
             parent: Some(super::parent(cx)),
+            if workout.archived {
+                archived_notice(workout: workout.clone())
+            }
             link_list(
                 link_row(
                     label: "Name",
@@ -130,16 +150,106 @@ async fn workout_page(cx: &Cx) -> Result<impl View> {
                 )
                 note("Changes save as you go.")
             )
+            if !editing && !workout.archived {
+                begin_form(workout: workout.id, unfinished: unfinished)
+            }
             if !editing {
                 link_list(
-                    link_row(
-                        label: "Delete Workout",
-                        href: href!(delete::delete_workout_page, workout_id: id).resolve(cx),
-                    )
+                    if followed && !workout.archived {
+                        link_row(
+                            label: "Archive Workout",
+                            href: href!(archive::archive_workout_page, workout_id: id).resolve(cx),
+                        )
+                    }
+                    if !followed {
+                        link_row(
+                            label: "Delete Workout",
+                            href: href!(delete::delete_workout_page, workout_id: id).resolve(cx),
+                        )
+                    }
                 )
             }
         )
     })
+}
+
+#[component]
+async fn archived_notice(cx: &Cx, workout: Workout) -> Result<impl View> {
+    let unarchive = href!(unarchive_workout, workout_id: workout.id.get()).resolve(cx);
+    Ok(view! {
+        alert(
+            stack(
+                stack(
+                    gap: Gap::Xs,
+                    alert_title((format!("\u{201c}{}\u{201d} is archived", workout.name)))
+                    alert_description("It can\u{2019}t be begun or be another Workout\u{2019}s next, but its Sessions keep it.")
+                )
+                <form method="post" action=(unarchive)>
+                    stack(
+                        button(
+                            variant: ButtonVariant::Outline,
+                            attrs: attributes! { type="submit" },
+                            "Unarchive"
+                        )
+                    )
+                </form>
+            )
+        )
+    })
+}
+
+#[component]
+async fn begin_form(cx: &Cx, workout: WorkoutId, unfinished: bool) -> Result<impl View> {
+    Ok(view! {
+        <form method="post" action=(begin_href(cx, workout))>
+            stack(
+                button(
+                    size: ButtonSize::Lg,
+                    attrs: attributes! { type="submit" disabled=(unfinished) },
+                    "Begin"
+                )
+                note(
+                    if unfinished {
+                        "Finish your unfinished Session first: only one can be unfinished."
+                    } else {
+                        "Begin makes a Session from this plan. Press Start in it when you get to the gym."
+                    }
+                )
+            )
+        </form>
+    })
+}
+
+#[route(POST "./begin")]
+async fn begin_workout(cx: &Cx) -> Result<SeeOther> {
+    let user = require_user(cx).await?;
+    let id = WorkoutId::new(*workout_id(cx)?);
+    let mut tx = db::write_tx(pool(cx)).await?;
+    let begun = db::sessions::begin(&mut tx, user, id, clock(cx).now()).await?;
+    tx.commit().await?;
+    match begun {
+        Begun::Created { session, .. } | Begun::AlreadyUnfinished(session) => {
+            Ok(see_other(session_href(cx, session)))
+        }
+        Begun::NotFound => Err(not_found().into()),
+    }
+}
+
+#[route(POST "./unarchive")]
+async fn unarchive_workout(cx: &Cx) -> Result<SeeOther> {
+    let user = require_user(cx).await?;
+    let id = WorkoutId::new(*workout_id(cx)?);
+    let mut tx = db::write_tx(pool(cx)).await?;
+    let found = db::workouts::unarchive(&mut tx, user, id).await?;
+    tx.commit().await?;
+    if !found {
+        return Err(not_found().into());
+    }
+    Ok(see_other(workout_href(cx, id)))
+}
+
+pub(crate) fn begin_href(cx: &Cx, id: WorkoutId) -> String {
+    href!(begin_workout, workout_id: id.get()).resolve(cx)
 }
 
 #[component]
@@ -172,7 +282,7 @@ async fn planned_exercise_rows(
     })
 }
 
-fn set_summary(planned: &PlannedExercise) -> Vec<String> {
+pub(crate) fn set_summary(planned: &PlannedExercise) -> Vec<String> {
     if planned.sets.is_empty() {
         vec!["No sets".to_owned()]
     } else {
