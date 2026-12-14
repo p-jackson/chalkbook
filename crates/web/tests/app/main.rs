@@ -5,6 +5,7 @@
 
 mod account;
 mod admin;
+mod exercise_history;
 mod exercises;
 mod history;
 mod icons;
