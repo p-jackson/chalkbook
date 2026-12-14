@@ -11,27 +11,27 @@ use crate::{
     planned_sets::{Columns, TargetColumns},
 };
 
-struct Row {
-    id: i64,
-    session_exercise_id: i64,
-    set_type: String,
-    load_g: Option<i64>,
-    reps: Option<i64>,
-    rpe_x10: Option<i64>,
-    partial_reps: Option<i64>,
-    mini_set_reps: Option<String>,
-    is_extra: bool,
-    logged_local: Option<i64>,
-    target_reps_min: Option<i64>,
-    target_reps_max: Option<i64>,
-    target_rpe_x10: Option<i64>,
-    target_backoff_pct: Option<i64>,
-    target_mini_reps: Option<i64>,
-    target_mini_count: Option<i64>,
+pub(crate) struct Row {
+    pub(crate) id: i64,
+    pub(crate) session_exercise_id: i64,
+    pub(crate) set_type: String,
+    pub(crate) load_g: Option<i64>,
+    pub(crate) reps: Option<i64>,
+    pub(crate) rpe_x10: Option<i64>,
+    pub(crate) partial_reps: Option<i64>,
+    pub(crate) mini_set_reps: Option<String>,
+    pub(crate) is_extra: bool,
+    pub(crate) logged_local: Option<i64>,
+    pub(crate) target_reps_min: Option<i64>,
+    pub(crate) target_reps_max: Option<i64>,
+    pub(crate) target_rpe_x10: Option<i64>,
+    pub(crate) target_backoff_pct: Option<i64>,
+    pub(crate) target_mini_reps: Option<i64>,
+    pub(crate) target_mini_count: Option<i64>,
 }
 
 impl Row {
-    fn set(self) -> Result<(SessionExerciseId, Set), Error> {
+    pub(crate) fn set(self) -> Result<(SessionExerciseId, Set), Error> {
         let id = self.id;
         let invalid = || Error::Decode(format!("set {id} has invalid values").into());
         let count = |value: Option<i64>| {

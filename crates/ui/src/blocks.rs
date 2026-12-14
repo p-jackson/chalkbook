@@ -4,6 +4,8 @@ pub mod choice_row;
 pub mod edit_row;
 /// What a list or page shows before there's anything in it.
 pub mod empty_state;
+/// A Session Exercise's Last Time and Best, under its heading.
+pub mod history_lines;
 /// A list of rows, most often links, such as a user's Exercises.
 pub mod link_list;
 /// A grid of buttons where one is the current choice.
@@ -30,6 +32,7 @@ pub(crate) fn examples() -> impl Iterator<Item = &'static Example> {
         .iter()
         .chain(password_field::EXAMPLES)
         .chain(empty_state::EXAMPLES)
+        .chain(history_lines::EXAMPLES)
         .chain(link_list::EXAMPLES)
         .chain(choice_row::EXAMPLES)
         .chain(edit_row::EXAMPLES)

@@ -6,7 +6,7 @@
 use domain::{
     account::Email,
     invite::InviteCode,
-    model::{LocalDateTime, SetType, WorkoutId},
+    model::{LocalDateTime, SessionId, SetType, WorkoutId},
     session::{self, Status},
 };
 use fixtures::{
@@ -371,4 +371,45 @@ async fn the_session_history_fixture_spans_last_month() {
         panic!("finished")
     };
     assert_eq!(session::month(started), "December 2025");
+}
+
+#[tokio::test]
+async fn the_logging_with_history_fixture_has_last_time_through_the_plan() {
+    let (_dir, pool) = database().await;
+
+    let handle = load_named(&pool, "logging-with-history").await;
+
+    let user = handle.user_id();
+    let today = SessionId::new(handle.sessions["today"]);
+    let log = db::sessions::log(&pool, user, today)
+        .await
+        .unwrap()
+        .unwrap();
+    let names: Vec<&str> = log
+        .exercises
+        .iter()
+        .map(|found| found.name.as_str())
+        .collect();
+    assert_eq!(names, ["Squat", "Lat Pulldown", "Deadlift"]);
+    let mut last_times = Vec::new();
+    for exercise in &log.exercises {
+        let found = db::history::last_time(&pool, user, exercise.id)
+            .await
+            .unwrap();
+        last_times.push(found.map(|found| (found.started, found.sets.len())));
+    }
+    let three_days_ago = Some(local_minutes_ago(3 * 24 * 60 + 70));
+    assert_eq!(
+        last_times,
+        [
+            three_days_ago.map(|at| (at, 4)),
+            three_days_ago.map(|at| (at, 1)),
+            None,
+        ]
+    );
+    let lat_pulldown = db::history::last_time(&pool, user, log.exercises[1].id)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(lat_pulldown.sets[0].done.mini_sets, [5, 4, 4]);
 }

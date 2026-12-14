@@ -1,6 +1,7 @@
 use domain::{
     e1rm,
-    model::{Kg, SessionId, SetId, SetType},
+    history::{self, History},
+    model::{Kg, LocalDateTime, SessionId, SetId, SetType, UserId},
     planned_set::{self, Targets},
     session::{self, Log, SessionExercise, Set, Status, Summary},
 };
@@ -18,10 +19,12 @@ use topcoat::{
 use ui::{
     blocks::{
         edit_row::{Place, edit_row},
+        history_lines::{LastTimeLine, history_lines},
         link_list::{LinkRowKind, link_list, link_row},
         set_box::{SetBoxText, add_set_box, set_box, set_box_grid},
         set_sheet::{
-            Saved, SetDraft, SetSheet, load_decimals, set_sheet, set_type_code, set_type_of_code,
+            SameAsLast, Saved, SetDraft, SetSheet, load_decimals, set_sheet, set_type_code,
+            set_type_of_code,
         },
         start_prompt::start_prompt,
     },
@@ -39,6 +42,7 @@ use ui::{
 };
 
 use crate::{
+    app::_logged_in::exercises::exercise_id::exercise_href_back_to,
     auth::require_user,
     local_time::{self, local_now},
     pool,
@@ -129,6 +133,8 @@ async fn set_entry(
         edited,
         suggestion,
         suggested_load,
+        best,
+        same_as_last,
         field,
         fresh,
     } = sheet.clone();
@@ -175,6 +181,8 @@ async fn set_entry(
                         edited.set(false);
                         suggestion.set(next.suggestion);
                         suggested_load.set(next.suggested_load);
+                        best.set(next.best);
+                        same_as_last.set(next.same_as_last);
                         field.set(0i64);
                         fresh.set(true);
                     } else {
@@ -270,6 +278,13 @@ pub(crate) async fn session_overview(
         }
     });
     let count = log.exercises.len();
+    let mut histories = Vec::with_capacity(count);
+    if !editing {
+        for exercise in &log.exercises {
+            histories.push(history_of(cx, user, &log, exercise).await?);
+        }
+    }
+    let back = session_href(cx, id);
     Ok(view! {
             stack(
                 gap: Gap::Lg,
@@ -329,10 +344,12 @@ pub(crate) async fn session_overview(
                             }
                         )
                     }
-                    for exercise in log.exercises {
+                    for (exercise, past) in log.exercises.into_iter().zip(histories) {
                         exercise_boxes(
                             session: id,
                             exercise: exercise,
+                            past: past,
+                            back: back.clone(),
                             editable: editable,
                             sheet: sheet.clone(),
                             refresh: refresh.clone(),
@@ -437,6 +454,8 @@ async fn finished_editor(
             exercise_boxes(
                 session: id,
                 exercise: exercise,
+                past: History::default(),
+                back: editing_href(cx, id),
                 editable: true,
                 sheet: sheet.clone(),
                 refresh: refresh.clone(),
@@ -462,7 +481,7 @@ async fn finished_editor(
     })
 }
 
-fn logged_value(log: &Log, logged: domain::model::LocalDateTime) -> String {
+fn logged_value(log: &Log, logged: LocalDateTime) -> String {
     let same_day = match log.session.status {
         Status::InProgress { started } | Status::Finished { started, .. } => {
             session::day(started) == session::day(logged)
@@ -481,6 +500,8 @@ async fn exercise_boxes(
     cx: &Cx,
     session: SessionId,
     exercise: SessionExercise,
+    past: History,
+    back: String,
     editable: bool,
     sheet: SetSheet,
     refresh: Signal<i64>,
@@ -505,6 +526,8 @@ async fn exercise_boxes(
         edited,
         suggestion,
         suggested_load,
+        best,
+        same_as_last,
         field,
         fresh,
     } = sheet;
@@ -518,12 +541,17 @@ async fn exercise_boxes(
         .sets
         .iter()
         .enumerate()
-        .map(|(index, set)| (index + 1, set.clone(), draft(&exercise, index, set)))
+        .map(|(index, set)| (index + 1, set.clone(), draft(&exercise, index, set, &past)))
         .collect();
     Ok(view! {
         section(
             title: exercise.name.clone(),
+            href: Some(exercise_href_back_to(cx, exercise.exercise, back)),
             action: swap,
+            history_lines(
+                last_time: last_time_line(&past, local_now(cx)),
+                best: past.best.as_ref().map(history::describe_best),
+            )
             set_box_grid(
                 for (place, done, draft) in drafts {
                     set_box(
@@ -553,6 +581,8 @@ async fn exercise_boxes(
                                 edited.set(false);
                                 suggestion.set(draft.suggestion.clone());
                                 suggested_load.set(draft.suggested_load);
+                                best.set(draft.best.clone());
+                                same_as_last.set(draft.same_as_last.clone());
                                 field.set(0i64);
                                 fresh.set(true);
                                 open.set(true);
@@ -640,7 +670,10 @@ pub(crate) async fn save_set(
         .await?
         .ok_or_not_found()?;
     let ask_to_start = log.session.status == Status::NotStarted && filled_in;
-    let next = session::next_set(&log, set).and_then(|next| draft_of(&log, next));
+    let next = match session::next_set(&log, set) {
+        Some(next) => draft_of(cx, user, &log, next).await?,
+        None => None,
+    };
     Ok(Saved { ask_to_start, next })
 }
 
@@ -656,7 +689,7 @@ pub(crate) async fn change_set_type(cx: &Cx, set: i64, set_type: String) -> Resu
     let log = db::sessions::log(pool(cx), user, session)
         .await?
         .ok_or_not_found()?;
-    Ok(draft_of(&log, set).ok_or_not_found()?)
+    Ok(draft_of(cx, user, &log, set).await?.ok_or_not_found()?)
 }
 
 #[procedure("/rpc/add-set")]
@@ -697,7 +730,7 @@ async fn finish_at_last_set(cx: &Cx) -> Result<SeeOther> {
     finish(cx, log.session.id, at).await
 }
 
-async fn finish(cx: &Cx, id: SessionId, at: domain::model::LocalDateTime) -> Result<SeeOther> {
+async fn finish(cx: &Cx, id: SessionId, at: LocalDateTime) -> Result<SeeOther> {
     let user = require_user(cx).await?;
     let mut tx = db::write_tx(pool(cx)).await?;
     let finished = db::sessions::finish(&mut tx, user, id, at).await?;
@@ -806,7 +839,7 @@ fn box_label(number: usize, set: &Set) -> String {
     }
 }
 
-fn draft(exercise: &SessionExercise, index: usize, set: &Set) -> SetDraft {
+fn draft(exercise: &SessionExercise, index: usize, set: &Set, past: &History) -> SetDraft {
     let load = set.done.load.map_or(0, Kg::grams);
     let suggestion = session::backoff_suggestion(exercise, index);
     SetDraft {
@@ -838,18 +871,69 @@ fn draft(exercise: &SessionExercise, index: usize, set: &Set) -> SetDraft {
             )
         }),
         suggested_load: suggestion.map_or(0, |found| found.load.grams()),
+        best: past
+            .best
+            .as_ref()
+            .map_or_else(String::new, history::describe_best),
+        same_as_last: same_as_last(past, index),
     }
 }
 
-fn draft_of(log: &Log, set: SetId) -> Option<SetDraft> {
-    log.exercises.iter().find_map(|exercise| {
+fn last_time_line(past: &History, now: LocalDateTime) -> Option<LastTimeLine> {
+    let found = past.last_time.as_ref()?;
+    Some(LastTimeLine {
+        when: history::describe_when(found, now),
+        sets: found
+            .sets
+            .iter()
+            .map(|set| history::describe_set(&set.done))
+            .collect(),
+    })
+}
+
+fn same_as_last(past: &History, index: usize) -> SameAsLast {
+    let Some(last) = history::same_as_last(past.last_time.as_ref(), index) else {
+        return SameAsLast::NONE;
+    };
+    let done = &last.done;
+    SameAsLast {
+        text: history::describe_set(done),
+        load: done.load.map_or(0, Kg::grams),
+        reps: done.reps.map_or(-1, i64::from),
+        rpe: done.rpe.map_or(0, |rpe| i64::from(rpe.tenths())),
+        partial_reps: done.partial_reps.map_or(-1, i64::from),
+        mini_sets: done.mini_sets.iter().map(|reps| i64::from(*reps)).collect(),
+    }
+}
+
+async fn draft_of(cx: &Cx, user: UserId, log: &Log, set: SetId) -> Result<Option<SetDraft>> {
+    let found = log.exercises.iter().find_map(|exercise| {
         let (index, found) = exercise
             .sets
             .iter()
             .enumerate()
             .find(|(_, found)| found.id == set)?;
-        Some(draft(exercise, index, found))
-    })
+        Some((exercise, index, found))
+    });
+    let Some((exercise, index, found)) = found else {
+        return Ok(None);
+    };
+    let past = history_of(cx, user, log, exercise).await?;
+    Ok(Some(draft(exercise, index, found, &past)))
+}
+
+async fn history_of(
+    cx: &Cx,
+    user: UserId,
+    log: &Log,
+    exercise: &SessionExercise,
+) -> Result<History> {
+    if is_finished(log) {
+        return Ok(History::default());
+    }
+    let last_time = db::history::last_time(pool(cx), user, exercise.id).await?;
+    let sets = db::history::best_candidates(pool(cx), user, exercise.exercise).await?;
+    Ok(history::of(exercise, last_time, &sets))
 }
 
 pub(crate) fn is_finished(log: &Log) -> bool {

@@ -47,9 +47,14 @@ pub fn estimate(load: Option<Kg>, reps: Option<u16>, rpe: Option<Rpe>) -> Option
     Kg::from_grams((grams * 1000 + tenths / 2) / tenths)
 }
 
+/// An e1RM to the nearest kilogram, as it's shown.
+pub fn nearest_kg(e1rm: Kg) -> i64 {
+    (e1rm.grams() + 500) / 1000
+}
+
 /// An e1RM as shown: always an estimate, to the nearest kilogram, as `≈185`.
 pub fn approximately(e1rm: Kg) -> String {
-    format!("≈{}", (e1rm.grams() + 500) / 1000)
+    format!("≈{}", nearest_kg(e1rm))
 }
 
 /// The Load a Backoff Set is planned at: `percent` of its reference's e1RM,

@@ -9,6 +9,10 @@ pub mod e1rm;
 /// Exercises: the named movements in each user's own list, and the starter list
 /// a new user gets.
 pub mod exercise;
+/// History shown while a Session Exercise is logged: its Last Time, and the
+/// Best of its Exercise. Only finished Sessions feed either, and neither
+/// suggests progression.
+pub mod history;
 /// Invite codes, the only way to sign up. Each is 8 characters of Crockford
 /// base32, single-use, and lasts [`invite::INVITE_LIFETIME`]. Only a code's
 /// SHA-256 [`invite::CodeHash`] is stored.

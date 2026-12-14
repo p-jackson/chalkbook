@@ -361,6 +361,19 @@ pub fn day(at: LocalDateTime) -> String {
     format!("{weekday} {day_of_month} {month}")
 }
 
+/// A wall-clock date as `12 Nov`, or `12 Nov 2025` when it isn't in the same
+/// year as `now`.
+pub fn short_date(at: LocalDateTime, now: LocalDateTime) -> String {
+    let (year, month, day_of_month) = civil(at.millis().div_euclid(DAY_MILLIS));
+    let (this_year, _, _) = civil(now.millis().div_euclid(DAY_MILLIS));
+    let month = MONTHS.get(month).copied().unwrap_or_default();
+    if year == this_year {
+        format!("{day_of_month} {month}")
+    } else {
+        format!("{day_of_month} {month} {year}")
+    }
+}
+
 /// The month a wall-clock time is in, as `January 2026`.
 pub fn month(at: LocalDateTime) -> String {
     let (year, month, _) = civil(at.millis().div_euclid(DAY_MILLIS));
@@ -820,6 +833,16 @@ mod tests {
         assert_eq!(day(at(951_782_400_000)), "Tue 29 Feb");
         assert_eq!(day(at(1_798_675_200_000)), "Thu 31 Dec");
         assert_eq!(day(at(-DAY_MILLIS)), "Wed 31 Dec");
+    }
+
+    #[test]
+    fn short_dates_have_a_year_only_outside_nows() {
+        let now = at(MONDAY_9AM);
+        assert_eq!(short_date(at(MONDAY_9AM - 9 * HOUR), now), "5 Jan");
+        assert_eq!(short_date(at(MONDAY_9AM - 9 * HOUR - 1), now), "4 Jan");
+        assert_eq!(short_date(at(1_767_225_600_000 - 1), now), "31 Dec 2025");
+        assert_eq!(short_date(at(1_798_675_200_000), now), "31 Dec");
+        assert_eq!(short_date(at(951_782_400_000), now), "29 Feb 2000");
     }
 
     #[test]
